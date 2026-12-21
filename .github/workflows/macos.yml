@@ -14,6 +14,14 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Compile (surface errors as annotations)
+        run: |
+          set -o pipefail
+          cd macos
+          swift build -c release 2>&1 | tee ../build.log || {
+            grep -E "error:" ../build.log | sort -u | head -9 | while IFS= read -r line; do echo "::error::${line}"; done
+            exit 1
+          }
       - name: Build app
         run: bash ./macos/tools/make-app.sh
       - name: Zip app
