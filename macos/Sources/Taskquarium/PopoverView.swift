@@ -5,7 +5,7 @@ final class MonitorModel: ObservableObject {
     @Published var sample = SystemSample()
     @Published var habitat = Settings.habitat
     @Published var pet = Settings.pet(for: Settings.habitat)
-    @Published var frame = 0
+    let motion = Motion()
 
     func setHabitat(_ value: Habitat) {
         habitat = value
@@ -18,79 +18,138 @@ final class MonitorModel: ObservableObject {
     }
 }
 
+/// Colors taken from the Windows tank HUD.
+struct Theme {
+    let bar, line, label, reading, rule, track, cpuFill, ramFill, detail, accent: Color
+    init(_ habitat: Habitat) {
+        if habitat == .jurassic {
+            bar = Color(hex: "#382F32"); line = Color(hex: "#A87852"); label = Color(hex: "#F0AC77")
+            reading = Color(hex: "#F5E8CA"); rule = Color(hex: "#5E493B"); track = Color(hex: "#4A3A30")
+            cpuFill = Color(hex: "#D89B68"); ramFill = Color(hex: "#A6B779"); detail = Color(hex: "#C9AF90"); accent = Color(hex: "#F0AC77")
+        } else {
+            bar = Color(hex: "#112A3A"); line = Color(hex: "#467E8A"); label = Color(hex: "#A8CDD0")
+            reading = Color(hex: "#E4F2ED"); rule = Color(hex: "#2A5262"); track = Color(hex: "#1D4352")
+            cpuFill = Color(hex: "#7FC9C1"); ramFill = Color(hex: "#7FC9C1"); detail = Color(hex: "#82B1BA"); accent = Color(hex: "#77BABF")
+        }
+    }
+}
+
 struct PopoverView: View {
     @ObservedObject var model: MonitorModel
+    private var theme: Theme { Theme(model.habitat) }
+    private let width: CGFloat = 352
 
     var body: some View {
-        VStack(spacing: 8) {
-            scene
-                .frame(width: 320, height: 200)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-            HStack {
-                meter("CPU", model.sample.cpu)
-                meter("RAM", model.sample.ram)
-            }
-            Picker("", selection: Binding(get: { model.habitat }, set: model.setHabitat)) {
-                ForEach(Habitat.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            HStack {
-                Picker("Pet", selection: Binding(get: { model.pet }, set: model.setPet)) {
-                    ForEach(PetKind.choices(for: model.habitat), id: \.self) { Text($0.displayName).tag($0) }
-                }
-                Spacer()
-                Button("Quit") { NSApp.terminate(nil) }
-            }
+        VStack(spacing: 0) {
+            titleBar
+            SceneView(model: model).frame(width: width, height: width * 160 / 256)
+            footer
         }
-        .padding(12)
-        .frame(width: 344)
+        .frame(width: width)
+        .background(theme.bar)
+        .environment(\.colorScheme, .dark)
     }
 
-    private var scene: some View {
-        ZStack {
-            if let bg = ArtStore.shared.background(model.habitat) {
-                Image(nsImage: bg).interpolation(.none).resizable()
+    // MARK: title bar
+
+    private var titleBar: some View {
+        HStack(spacing: 8) {
+            if let icon = ArtStore.shared.frame(model.pet, 1) {
+                Image(nsImage: icon).interpolation(.none).resizable().frame(width: 25, height: 20)
+            }
+            Text(model.habitat == .jurassic ? "Taskquarium Jurassic" : "Taskquarium")
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .foregroundColor(Color(hex: "#D9ECE9"))
+            Spacer()
+            HStack(spacing: 4) { tab(.aquarium); tab(.jurassic) }
+            Menu {
+                Section("Habitat") {
+                    ForEach(Habitat.allCases, id: \.self) { h in
+                        Button((model.habitat == h ? "✓ " : "") + h.rawValue) { model.setHabitat(h) }
+                    }
+                }
+                Section("Pet") {
+                    ForEach(PetKind.choices(for: model.habitat), id: \.self) { kind in
+                        Button((model.pet == kind ? "✓ " : "") + kind.displayName) { model.setPet(kind) }
+                    }
+                }
+                Divider()
+                Button("Quit Taskquarium") { NSApp.terminate(nil) }
+            } label: {
+                Image(systemName: "ellipsis").foregroundColor(Color(hex: "#B6D1D3")).frame(width: 22, height: 18)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(theme.bar)
+        .overlay(Rectangle().fill(theme.accent.opacity(0.7)).frame(height: 1), alignment: .top)
+    }
+
+    private func tab(_ habitat: Habitat) -> some View {
+        let on = model.habitat == habitat
+        return Button(action: { model.setHabitat(habitat) }) {
+            Text(habitat.rawValue)
+                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                .padding(.horizontal, 6).padding(.vertical, 3)
+                .foregroundColor(on ? theme.bar : theme.label)
+                .background(on ? theme.accent : Color.clear)
+                .overlay(Rectangle().stroke(theme.accent.opacity(0.6), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: footer (CPU | RAM | NET like the Windows tank)
+
+    private var footer: some View {
+        HStack(spacing: 0) {
+            meterColumn("CPU", model.sample.cpu, theme.cpuFill).frame(width: width * 0.285)
+            divider
+            meterColumn("RAM", model.sample.ram, theme.ramFill).frame(width: width * 0.285)
+            divider
+            netColumn.frame(maxWidth: .infinity)
+        }
+        .frame(height: 40)
+        .background(theme.bar)
+        .overlay(Rectangle().fill(theme.line).frame(height: 1), alignment: .top)
+    }
+
+    private var divider: some View {
+        Rectangle().fill(theme.rule).frame(width: 1).padding(.vertical, 6)
+    }
+
+    private func meterColumn(_ label: String, _ value: Double, _ fill: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label).font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundColor(theme.label)
+                Spacer()
+                Text("\(Int(value.rounded()))%").font(.system(size: 12, weight: .bold, design: .monospaced)).foregroundColor(theme.reading)
             }
             GeometryReader { geo in
-                let t = Double(model.frame)
-                let cpu = model.sample.cpu / 100
-                let size = 56 + 40 * cpu
-                let speed = 0.05 + 0.1 * cpu
-                let x = geo.size.width / 2 + sin(t * speed) * (geo.size.width / 2 - size / 2 - 8)
-                let y = geo.size.height * (model.habitat == .jurassic ? 0.68 : 0.45) + sin(t * speed * 0.7) * 12
-                if let img = ArtStore.shared.frame(model.pet, model.frame / 4) {
-                    Image(nsImage: img).interpolation(.none).resizable()
-                        .frame(width: size * 1.25, height: size)
-                        .scaleEffect(x: cos(t * speed) >= 0 ? -1 : 1, y: 1)
-                        .position(x: x, y: y)
-                }
-                if model.habitat == .jurassic {
-                    // One raptor per ~25% RAM, roaming the valley floor.
-                    ForEach(0..<max(1, Int(model.sample.ram / 25)), id: \.self) { i in
-                        if let r = ArtStore.shared.raptor(model.frame / 4 + i) {
-                            let rx = (t * 0.8 + Double(i) * 90).truncatingRemainder(dividingBy: geo.size.width + 60) - 30
-                            Image(nsImage: r).interpolation(.none).resizable()
-                                .frame(width: 40, height: 32)
-                                .position(x: rx, y: geo.size.height * 0.9)
-                        }
-                    }
-                } else {
-                    // One fish-sized bubble trail per 10% RAM would go here; keep to a bubble count.
-                    ForEach(0..<min(10, Int(model.sample.ram / 10)), id: \.self) { i in
-                        Circle().fill(Color.white.opacity(0.5)).frame(width: 5, height: 5)
-                            .position(x: 20 + Double(i) * 30,
-                                      y: geo.size.height - (t * 0.6 + Double(i) * 37).truncatingRemainder(dividingBy: geo.size.height))
-                    }
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(theme.track)
+                    Rectangle().fill(fill).frame(width: geo.size.width * CGFloat(min(100, max(0, value)) / 100))
                 }
             }
+            .frame(height: 5)
         }
+        .padding(.horizontal, 10)
     }
 
-    private func meter(_ label: String, _ value: Double) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(label) \(Int(value.rounded()))%").font(.system(.caption, design: .monospaced))
-            ProgressView(value: value, total: 100)
+    private var netColumn: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("NET").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundColor(theme.label)
+                Spacer()
+                Text(Format.rate(model.sample.netDown + model.sample.netUp))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundColor(theme.reading)
+            }
+            Text("↓ \(Format.compactRate(model.sample.netDown))  ↑ \(Format.compactRate(model.sample.netUp))")
+                .font(.system(size: 9, design: .monospaced)).foregroundColor(theme.detail)
+                .lineLimit(1).minimumScaleFactor(0.8)
         }
+        .padding(.horizontal, 10)
     }
 }

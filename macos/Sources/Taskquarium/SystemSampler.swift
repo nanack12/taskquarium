@@ -4,14 +4,51 @@ import Foundation
 struct SystemSample {
     var cpu: Double = 0   // 0...100
     var ram: Double = 0   // 0...100
+    var netDown: Double = 0  // bytes per second
+    var netUp: Double = 0
 }
 
 /// Reads CPU load (host_processor_info tick deltas) and RAM use (host_statistics64).
 final class SystemSampler {
     private var previousTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
 
+    private var previousNet: [String: (down: UInt32, up: UInt32)] = [:]
+    private var previousNetTime: TimeInterval?
+
     func sample() -> SystemSample {
-        SystemSample(cpu: readCPU(), ram: readRAM())
+        let net = readNet()
+        return SystemSample(cpu: readCPU(), ram: readRAM(), netDown: net.down, netUp: net.up)
+    }
+
+    /// Sums per-interface byte counters (32-bit, wrap-safe) for active physical interfaces.
+    private func readNet() -> (down: Double, up: Double) {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let first = head else { return (0, 0) }
+        defer { freeifaddrs(head) }
+        let now = ProcessInfo.processInfo.systemUptime
+        var current: [String: (down: UInt32, up: UInt32)] = [:]
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let entry = cursor {
+            let ifa = entry.pointee
+            cursor = ifa.ifa_next
+            let flags = Int32(bitPattern: ifa.ifa_flags)
+            guard let addr = ifa.ifa_addr, addr.pointee.sa_family == sa_family_t(AF_LINK),
+                  flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0, let data = ifa.ifa_data else { continue }
+            let name = String(cString: ifa.ifa_name)
+            guard name.hasPrefix("en") || name.hasPrefix("pdp_ip") else { continue }
+            let counters = data.assumingMemoryBound(to: if_data.self).pointee
+            current[name] = (counters.ifi_ibytes, counters.ifi_obytes)
+        }
+        defer { previousNet = current; previousNetTime = now }
+        guard let last = previousNetTime, now > last else { return (0, 0) }
+        var down: UInt64 = 0, up: UInt64 = 0
+        for (name, c) in current {
+            guard let p = previousNet[name] else { continue }
+            down += UInt64(c.down &- p.down)
+            up += UInt64(c.up &- p.up)
+        }
+        let dt = now - last
+        return (Double(down) / dt, Double(up) / dt)
     }
 
     private func readCPU() -> Double {

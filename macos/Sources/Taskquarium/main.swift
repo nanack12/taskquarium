@@ -15,12 +15,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let button = statusItem.button {
             button.target = self
             button.action = #selector(toggle(_:))
-            button.imagePosition = .imageLeft
-            button.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+            button.imagePosition = .imageOnly
         }
         popover.behavior = .transient
+        popover.appearance = NSAppearance(named: .darkAqua)
         popover.contentViewController = NSHostingController(rootView: PopoverView(model: model))
-        _ = sampler.sample()  // baseline for CPU deltas
+        _ = sampler.sample()  // baseline for CPU and network deltas
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15.0, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer!, forMode: .common)
         tick()
@@ -28,19 +28,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func tick() {
         ticks += 1
-        model.frame += 1
         if ticks % 15 == 1 { model.sample = sampler.sample() }  // ~1 Hz stats
         guard let button = statusItem.button else { return }
-        let cpu = model.sample.cpu / 100
+        let s = model.sample
         // Pet animates faster under CPU load.
-        let step = max(2, Int(8 - 6 * cpu))
-        if let art = ArtStore.shared.frame(model.pet, model.frame / step) {
-            let height: CGFloat = 16
-            let icon = (art.copy() as? NSImage) ?? art
-            icon.size = NSSize(width: height * 1.25, height: height)
-            button.image = icon
+        let step = max(2, Int(8 - 6 * s.cpu / 100))
+        let poses = [0, 1, 2, 1]
+        let pet = ArtStore.shared.frame(model.pet, poses[(ticks / step) % 4])
+        let line1 = "CPU " + Format.pad(String(format: "%.0f%%", s.cpu), 4) + " ↓" + Format.pad(Format.compactRate(s.netDown), 8)
+        let line2 = "RAM " + Format.pad(String(format: "%.0f%%", s.ram), 4) + " ↑" + Format.pad(Format.compactRate(s.netUp), 8)
+        button.image = Self.statusImage(pet: pet, line1: line1, line2: line2)
+    }
+
+    /// Pixel pet followed by two compact lines of text, like other menu bar monitors.
+    private static func statusImage(pet: NSImage?, line1: String, line2: String) -> NSImage {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: 9, weight: .medium),
+            .foregroundColor: NSColor.labelColor,
+        ]
+        let textWidth = ceil(max((line1 as NSString).size(withAttributes: attributes).width,
+                                 (line2 as NSString).size(withAttributes: attributes).width))
+        let size = NSSize(width: 25 + 4 + textWidth, height: 22)
+        let image = NSImage(size: size, flipped: false) { _ in
+            NSGraphicsContext.current?.imageInterpolation = .none
+            pet?.draw(in: NSRect(x: 0, y: 1, width: 25, height: 20))
+            NSAttributedString(string: line1, attributes: attributes).draw(at: NSPoint(x: 29, y: 11))
+            NSAttributedString(string: line2, attributes: attributes).draw(at: NSPoint(x: 29, y: 1))
+            return true
         }
-        button.title = String(format: " CPU %.0f%% RAM %.0f%%", model.sample.cpu, model.sample.ram)
+        image.isTemplate = false
+        return image
     }
 
     @objc private func toggle(_ sender: Any?) {
