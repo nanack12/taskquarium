@@ -145,7 +145,7 @@ struct SceneView: View {
     }
 
     private func drawJurassic(_ p: Painter, t: Double) {
-        let c = Color(hex:)
+        let c = { (hex: String) in Color(hex: hex) }
         p.rect(84 + (sin(t * 0.85) * 4).rounded(), 119, 7, 1, c("#C0C5A0"))
         p.rect(195 + (sin(t * 0.77 + 1) * 4).rounded(), 119, 6, 1, c("#B6C4A6"))
         p.rect(21 + (sin(t * 0.8 + 2) * 3).rounded(), 118, 6, 1, c("#9BA98B"))
@@ -171,7 +171,7 @@ struct SceneView: View {
     }
 
     private func drawBrowsePlant(_ p: Painter) {
-        let c = Color(hex:)
+        let c = { (hex: String) in Color(hex: hex) }
         p.poly(c("#58523D"), 122,128, 125,104, 128,86, 130,68, 133,68, 131,94, 129,114, 128,127)
         for i in 0..<6 {
             let y = Double(73 + i * 8), stem = Double(131 - i)
@@ -183,7 +183,7 @@ struct SceneView: View {
     }
 
     private func drawStump(_ p: Painter) {
-        let c = Color(hex:)
+        let c = { (hex: String) in Color(hex: hex) }
         let m = model.motion
         let progress = (m.phase.truncatingRemainder(dividingBy: 2 * Double.pi) - 1.18) / 0.35
         let impact = progress >= 0 && progress < 1
@@ -213,7 +213,7 @@ struct SceneView: View {
         let mouthX = r.minX + r.width * (brach ? 0.92 : 0.94)
         let mouthY = r.minY + r.height * (brach ? 0.20 : 0.70)
         guard abs(mouthX - 126) <= 7, mouthY >= 66, mouthY <= 122 else { return }
-        let c = Color(hex:)
+        let c = { (hex: String) in Color(hex: hex) }
         let phase = (m.age * 2.4).truncatingRemainder(dividingBy: 1)
         let x = mouthX.rounded(), y = mouthY.rounded()
         let tip = x + (4 * (1 - phase)).rounded()
@@ -227,7 +227,7 @@ struct SceneView: View {
     // MARK: Aquarium
 
     private func drawAquarium(_ p: Painter, t: Double) {
-        let c = Color(hex:)
+        let c = { (hex: String) in Color(hex: hex) }
         for i in 0..<16 {
             let x = Double(6 + i * 15), y = 27 + (sin(t * 1.2 + Double(i) * 0.8) * 2).rounded(.towardZero)
             p.rect(x, y, Double(7 + i % 5), 1, c(i % 4 == 0 ? "#9DD7D5" : "#327E8B"))
