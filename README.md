@@ -1,4 +1,4 @@
-# Taskquarium 0.4.3
+# Taskquarium 0.4.4
 
 Windows desktop pixel-art aquarium and lightweight system monitor.
 
