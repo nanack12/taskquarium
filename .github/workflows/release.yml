@@ -1,0 +1,43 @@
+name: Build and release Taskquarium
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: taskquarium-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Windows executable
+        shell: pwsh
+        run: ./build.ps1
+      - name: Verify updater
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'taskquarium-update-test.txt'
+          $p = Start-Process -FilePath (Join-Path $PWD 'Taskquarium.exe') -ArgumentList @('--update-test', ('"' + $output + '"')) -Wait -PassThru
+          Get-Content $output
+          if ($p.ExitCode -ne 0) { throw 'Update tests failed.' }
+      - name: Publish a new version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = [Reflection.AssemblyName]::GetAssemblyName((Resolve-Path Taskquarium.exe).Path).Version.ToString(3)
+          $tag = "v$version"
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "Already released: $tag"; exit 0 }
+          $file = Get-Item Taskquarium.exe
+          $hash = (Get-FileHash Taskquarium.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          @{ version = $version; sha256 = $hash; size = $file.Length } | ConvertTo-Json -Compress | Set-Content -Encoding ascii taskquarium-update.json
+          gh release create $tag Taskquarium.exe taskquarium-update.json --target $env:GITHUB_SHA --repo $env:GITHUB_REPOSITORY --title "Taskquarium $version" --generate-notes --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed.' }
