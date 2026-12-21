@@ -1,4 +1,4 @@
-# Taskquarium 0.4.0
+# Taskquarium 0.4.1
 
 Windows desktop pixel-art aquarium and lightweight system monitor.
 
@@ -13,7 +13,8 @@ Double-click `Taskquarium.exe`. No installer, admin rights, web server or extra 
 - The selected pet grows and moves faster with CPU usage, the school population follows RAM usage (one fish per 10%, capped at ten), and bubbles respond to aggregate network throughput. The background jellyfish opens the monitor; clicking the crab opens aquarium cleaning.
 - Use **Choose pet** in the menu to select Puffer, Clownfish, Axolotl, Octopus, Jellyfish or Shrimp. Your choice is saved locally.
 - Use **Clean aquarium...** to inspect and optionally trim a selected user application's working set after confirmation. It does not terminate apps, request administrator access, clear system caches, or guarantee lasting memory savings.
-- Use `...` or right-click to toggle always-on-top, pause animation, show stats, or quit. Minimizing uses the taskbar.
+- Use `...` or right-click the tank to toggle always-on-top, pause animation, show stats, or quit.
+- The **CPU** and **MEM** notification-area icons show live percentages while the tank is open or minimized. Click either icon to reopen the tank, or right-click to see both values or exit. If Windows puts the icons under the taskbar's **^** arrow, drag them next to the clock to keep them visible.
 - Stats are sampled approximately once per second; animation targets roughly 60 FPS (actual rate depends on Windows timer scheduling and load). The first network and CPU readings require a baseline sample.
 
 ## Downloads & updates

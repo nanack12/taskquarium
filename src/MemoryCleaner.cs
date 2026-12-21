@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Taskquarium {
@@ -51,25 +52,79 @@ namespace Taskquarium {
     }
 
     internal sealed class CleanupDialog : Form {
+        private const string ReadyMessage="Windows may reload pages after a trim. No apps are terminated.";
         private readonly ListView list=new ListView();
         private readonly Label status=new Label();
         private readonly Button clean=new Button(),refresh=new Button();
+        private readonly ProgressBar progress=new ProgressBar { Style=ProgressBarStyle.Marquee, Visible=false };
+        private bool busy;
         public CleanupDialog(){
             Text="Clean aquarium";FormBorderStyle=FormBorderStyle.FixedDialog;StartPosition=FormStartPosition.CenterParent;MaximizeBox=false;MinimizeBox=false;ShowInTaskbar=false;ClientSize=new Size(560,394);BackColor=Color.FromArgb(15,35,47);ForeColor=Color.FromArgb(222,238,235);Font=new Font("Segoe UI",10);
             Controls.Add(new Label{Text="Clean aquarium",Font=new Font("Segoe UI",16,FontStyle.Bold),ForeColor=ForeColor,Location=new Point(18,13),AutoSize=true});
             Controls.Add(new Label{Text="Choose a visible app to trim its physical working set.",Location=new Point(20,49),Size=new Size(520,23),ForeColor=Color.FromArgb(164,197,203)});
             list.SetBounds(20,81,520,202);list.View=View.Details;list.FullRowSelect=true;list.MultiSelect=false;list.HideSelection=false;list.BackColor=Color.FromArgb(23,48,61);list.ForeColor=ForeColor;list.BorderStyle=BorderStyle.FixedSingle;
             list.Columns.Add("App",190);list.Columns.Add("PID",72);list.Columns.Add("Working set",120,HorizontalAlignment.Right);list.Columns.Add("Private bytes",118,HorizontalAlignment.Right);Controls.Add(list);
-            status.SetBounds(20,292,520,42);status.ForeColor=Color.FromArgb(168,206,203);status.Text="Windows may reload pages after a trim. No apps are terminated.";Controls.Add(status);
+            status.SetBounds(20,292,520,42);status.ForeColor=Color.FromArgb(168,206,203);status.Text=ReadyMessage;Controls.Add(status);
             refresh.Text="Refresh";refresh.SetBounds(20,344,106,32);refresh.FlatStyle=FlatStyle.Flat;refresh.BackColor=Color.FromArgb(34,64,76);refresh.ForeColor=ForeColor;Controls.Add(refresh);
             clean.Text="Clean selected";clean.SetBounds(386,344,154,32);clean.FlatStyle=FlatStyle.Flat;clean.BackColor=Color.FromArgb(73,138,135);clean.ForeColor=Color.White;clean.Enabled=false;Controls.Add(clean);
-            list.SelectedIndexChanged+=(s,e)=>clean.Enabled=list.SelectedItems.Count==1;refresh.Click+=(s,e)=>LoadRows();clean.Click+=(s,e)=>CleanSelected();Shown+=(s,e)=>LoadRows();
+            progress.SetBounds(140,353,232,14);Controls.Add(progress);
+            list.SelectedIndexChanged+=(s,e)=>clean.Enabled=!busy&&list.SelectedItems.Count==1;
+            refresh.Click+=async (s,e)=>await RunAsync(null);
+            clean.Click+=async (s,e)=>await CleanSelectedAsync();
+            Shown+=async (s,e)=>await RunAsync(null);
         }
         private static string MB(long bytes){return (bytes/1048576.0).ToString("0.0")+" MB";}
-        private void LoadRows(){list.BeginUpdate();list.Items.Clear();try{foreach(var c in MemoryCleaner.ListCandidates()){var row=new ListViewItem(new[]{c.Name,c.Pid.ToString(),MB(c.WorkingSet),MB(c.PrivateBytes)});row.Tag=c;list.Items.Add(row);}if(list.Items.Count==0)status.Text="No eligible visible apps found.";}finally{list.EndUpdate();clean.Enabled=false;}}
-        private void CleanSelected(){if(list.SelectedItems.Count!=1)return;var c=(MemoryCandidate)list.SelectedItems[0].Tag;if(MessageBox.Show(this,"Trim the working set of "+c.Name+" (PID "+c.Pid+")?\r\nThe app stays open, but may temporarily slow down.","Confirm cleanup",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
-            try{long before;long after=MemoryCleaner.Trim(c,out before);LoadRows();status.Text="Working set: "+MB(before)+" → "+MB(after)+". "+(after<before?"Reduced by "+MB(before-after)+" at this sample.":"No immediate reduction.");}
-            catch(Exception ex){LoadRows();status.Text="Not cleaned: "+ex.Message;}
+        private void ShowRows(List<MemoryCandidate> candidates){
+            list.BeginUpdate();
+            try {
+                list.Items.Clear();
+                foreach(var c in candidates){
+                    list.Items.Add(new ListViewItem(new[]{c.Name,c.Pid.ToString(),MB(c.WorkingSet),MB(c.PrivateBytes)}) { Tag=c });
+                }
+            } finally { list.EndUpdate(); }
+        }
+
+        private async Task RunAsync(MemoryCandidate candidate){
+            if(busy)return;
+            busy=true;
+            refresh.Enabled=clean.Enabled=false;
+            progress.Visible=true;
+            status.Text=candidate==null?"Loading apps...":"Cleaning "+candidate.Name+"...";
+            string result=null;
+            try {
+                if(candidate!=null){
+                    try {
+                        result=await Task.Run(()=>{
+                            long before;
+                            long after=MemoryCleaner.Trim(candidate,out before);
+                            return "Working set: "+MB(before)+" → "+MB(after)+". "+
+                                (after<before?"Reduced by "+MB(before-after)+" at this sample.":"No immediate reduction.");
+                        });
+                    } catch(Exception ex) { result="Not cleaned: "+ex.Message; }
+                    if(IsDisposed||Disposing)return;
+                }
+                var candidates=await Task.Run(()=>MemoryCleaner.ListCandidates());
+                if(IsDisposed||Disposing)return;
+                ShowRows(candidates);
+                status.Text=result??(candidates.Count==0?"No eligible visible apps found.":ReadyMessage);
+            } catch(Exception ex) {
+                if(!IsDisposed&&!Disposing)status.Text=(result==null?"":result+"\r\n")+"Could not load apps: "+ex.Message;
+            } finally {
+                busy=false;
+                if(!IsDisposed&&!Disposing){
+                    progress.Visible=false;
+                    refresh.Enabled=true;
+                    clean.Enabled=list.SelectedItems.Count==1;
+                }
+            }
+        }
+
+        private async Task CleanSelectedAsync(){
+            if(busy||list.SelectedItems.Count!=1)return;
+            var candidate=(MemoryCandidate)list.SelectedItems[0].Tag;
+            if(MessageBox.Show(this,"Trim the working set of "+candidate.Name+" (PID "+candidate.Pid+")?\r\nThe app stays open, but may temporarily slow down.","Confirm cleanup",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes){
+                await RunAsync(candidate);
+            }
         }
     }
 }
