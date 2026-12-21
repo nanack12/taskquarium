@@ -24,13 +24,12 @@ struct SceneView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
             GeometryReader { geo in
                 let t = timeline.date.timeIntervalSinceReferenceDate
-                model.motion.advance(t, cpu: model.sample.cpu)
-                scene(size: geo.size, t: t)
+                scene(size: geo.size, t: t, step: model.motion.advance(t, cpu: model.sample.cpu))
             }
         }
     }
 
-    private func scene(size: CGSize, t: Double) -> some View {
+    private func scene(size: CGSize, t: Double, step: Void) -> some View {
         let s = size.width / 256.0
         let jurassic = model.habitat == .jurassic
         return ZStack(alignment: .topLeading) {
