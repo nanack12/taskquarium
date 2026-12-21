@@ -1,4 +1,4 @@
-# Taskquarium 0.4.2
+# Taskquarium 0.4.3
 
 Windows desktop pixel-art aquarium and lightweight system monitor.
 
@@ -8,6 +8,7 @@ Double-click `Taskquarium.exe`. No installer, admin rights, web server or extra 
 
 - Drag the title bar to move the tank.
 - The tank opens in **Mini mode** (384×276). Double-click the title bar or use **Mini mode** in the `...` menu to switch sizes.
+- Choose **Habitat → Jurassic** to switch to a prehistoric valley and pick Stegosaurus, Brachiosaurus, Allosaurus or Pachycephalosaurus. CPU changes the dinosaur's pace and size, RAM controls the size of a roaming raptor pack, and network activity drives the volcano's smoke. Stegosaurus and Brachiosaurus nibble leaves, Allosaurus stalks and lunges, and Pachycephalosaurus charges a tree stump. The selected habitat and each habitat's pet are saved.
 - Opening another copy while Taskquarium is running leaves the existing instance active.
 - The footer always shows CPU and RAM percentages and combined network throughput, with send/receive details. Click the footer to open the detailed monitor.
 - Click a creature to show live CPU, RAM, network and process statistics; click empty water or the popup close glyph to dismiss.

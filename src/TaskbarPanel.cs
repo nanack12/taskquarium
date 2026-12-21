@@ -15,6 +15,13 @@ namespace Taskquarium {
         private const int ToolWindow = 0x00000080;
         private static readonly Color CpuColor = Color.FromArgb(145, 228, 205);
         private static readonly Color MemoryColor = Color.FromArgb(177, 208, 255);
+        private static readonly Color AquariumBackground = Color.FromArgb(16, 36, 46);
+        private static readonly Color AquariumText = Color.FromArgb(240, 247, 246);
+        private static readonly Color JurassicBackground = ColorTranslator.FromHtml(JurassicArt.HudBackground);
+        private static readonly Color JurassicText = ColorTranslator.FromHtml(JurassicArt.HudText);
+        private static readonly Color JurassicCpu = ColorTranslator.FromHtml(JurassicArt.HudCpu);
+        private static readonly Color JurassicRam = ColorTranslator.FromHtml(JurassicArt.HudRam);
+        private static readonly Color JurassicDivider = ColorTranslator.FromHtml(JurassicArt.HudDivider);
         private readonly Font labelFont = new Font("Segoe UI", 8, FontStyle.Bold);
         private readonly Font valueFont = new Font("Segoe UI", 10, FontStyle.Bold);
         private readonly PetArt art;
@@ -32,8 +39,8 @@ namespace Taskquarium {
             TopMost = true;
             DoubleBuffered = true;
             Cursor = Cursors.Hand;
-            BackColor = Color.FromArgb(16, 36, 46);
-            ForeColor = Color.FromArgb(240, 247, 246);
+            BackColor = AquariumBackground;
+            ForeColor = AquariumText;
             using (GraphicsPath outline = CreateOutline()) Region = new Region(outline);
             ContextMenuStrip = menu;
             MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) restore(); };
@@ -75,9 +82,17 @@ namespace Taskquarium {
         }
 
         public void UpdatePet(PetKind pet, int pose, int bob) {
+            bool themeChanged = PetSettings.IsDinosaur(this.pet) != PetSettings.IsDinosaur(pet);
             this.pet = pet;
             this.pose = pose;
             this.bob = bob;
+            if (themeChanged) {
+                bool jurassic = PetSettings.IsDinosaur(pet);
+                BackColor = jurassic ? JurassicBackground : AquariumBackground;
+                ForeColor = jurassic ? JurassicText : AquariumText;
+                Invalidate();
+                return;
+            }
             Invalidate(new Rectangle(0, 0, 38, PanelHeight));
         }
 
@@ -86,12 +101,13 @@ namespace Taskquarium {
             e.Graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
             e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
             art.DrawPortrait(e.Graphics, pet, new Rectangle(6, 3 + bob, 28, 24), pose);
-            using (var divider = new Pen(Color.FromArgb(61, 96, 107))) {
+            bool jurassic = PetSettings.IsDinosaur(pet);
+            using (var divider = new Pen(jurassic ? JurassicDivider : Color.FromArgb(61, 96, 107))) {
                 e.Graphics.DrawLine(divider, 38, 7, 38, 24);
                 e.Graphics.DrawLine(divider, 113, 7, 113, 24);
             }
-            DrawReading(e.Graphics, "CPU", cpu, 45, CpuColor);
-            DrawReading(e.Graphics, "RAM", memory, 120, MemoryColor);
+            DrawReading(e.Graphics, "CPU", cpu, 45, jurassic ? JurassicCpu : CpuColor);
+            DrawReading(e.Graphics, "RAM", memory, 120, jurassic ? JurassicRam : MemoryColor);
         }
 
         private void DrawReading(Graphics graphics, string label, string value, int left, Color color) {

@@ -13,6 +13,10 @@ namespace Taskquarium {
         private static readonly Color CpuColor = Color.FromArgb(137, 229, 205);
         private static readonly Color MemoryColor = Color.FromArgb(163, 202, 255);
         private static readonly Color Background = Color.FromArgb(15, 35, 47);
+        private static readonly Color JurassicBackground = ColorTranslator.FromHtml(JurassicArt.HudBackground);
+        private static readonly Color JurassicDivider = ColorTranslator.FromHtml(JurassicArt.HudDivider);
+        private static readonly Color JurassicCpu = ColorTranslator.FromHtml(JurassicArt.HudCpu);
+        private static readonly Color JurassicRam = ColorTranslator.FromHtml(JurassicArt.HudRam);
         private static readonly Dictionary<char, string> Glyphs = new Dictionary<char, string> {
             { '0', "111101101101111" }, { '1', "11111" }, { '2', "111001111100111" },
             { '3', "111001111001111" }, { '4', "101101111001001" }, { '5', "111100111001111" },
@@ -134,12 +138,13 @@ namespace Taskquarium {
 
         private Icon DrawIcon() {
             Size size = SystemInformation.SmallIconSize;
+            bool jurassic = PetSettings.IsDinosaur(pet);
             using (var bitmap = new Bitmap(size.Width, size.Height)) {
                 using (Graphics graphics = Graphics.FromImage(bitmap))
-                using (var background = new SolidBrush(Background))
-                using (var separator = new SolidBrush(Color.FromArgb(54, 85, 98)))
-                using (var cpuBrush = new SolidBrush(CpuColor))
-                using (var memoryBrush = new SolidBrush(MemoryColor)) {
+                using (var background = new SolidBrush(jurassic ? JurassicBackground : Background))
+                using (var separator = new SolidBrush(jurassic ? JurassicDivider : Color.FromArgb(54, 85, 98)))
+                using (var cpuBrush = new SolidBrush(jurassic ? JurassicCpu : CpuColor))
+                using (var memoryBrush = new SolidBrush(jurassic ? JurassicRam : MemoryColor)) {
                     graphics.ScaleTransform(size.Width / 16f, size.Height / 16f);
                     graphics.FillRectangle(background, 1, 0, 14, 16);
                     graphics.FillRectangle(background, 0, 1, 16, 14);

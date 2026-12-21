@@ -6,13 +6,23 @@ using System.Drawing.Imaging;
 using System.IO;
 
 namespace Taskquarium {
-    internal enum PetKind { Puffer, Clownfish, Axolotl, Octopus, Jellyfish, Shrimp, OceanSunfish }
+    internal enum PetKind { Puffer, Clownfish, Axolotl, Octopus, Jellyfish, Shrimp, OceanSunfish, Stegosaurus, Brachiosaurus, Allosaurus, Pachycephalosaurus }
     internal static class PetSettings {
         public static readonly PetKind[] Choices=(PetKind[])Enum.GetValues(typeof(PetKind));
+        public static bool IsDinosaur(PetKind kind){return kind==PetKind.Stegosaurus||kind==PetKind.Brachiosaurus||kind==PetKind.Allosaurus||kind==PetKind.Pachycephalosaurus;}
+        public static bool EatsLeaves(PetKind kind){return kind==PetKind.Stegosaurus||kind==PetKind.Brachiosaurus;}
         public static string Name(PetKind kind){return kind==PetKind.OceanSunfish?"Ocean Sunfish":kind.ToString();}
-        private static string PathName {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Taskquarium","pet.txt");}}
-        public static PetKind Load(){try {PetKind kind;if(File.Exists(PathName)&&Enum.TryParse(File.ReadAllText(PathName).Trim(),true,out kind)&&Enum.IsDefined(typeof(PetKind),kind))return kind;}catch{}return PetKind.Puffer;}
-        public static void Save(PetKind kind){try{Directory.CreateDirectory(Path.GetDirectoryName(PathName));File.WriteAllText(PathName,kind.ToString());}catch{}}
+        private static string DirectoryPath {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Taskquarium");}}
+        private static string Read(string file){try{return File.ReadAllText(Path.Combine(DirectoryPath,file)).Trim();}catch(IOException){return "";}catch(UnauthorizedAccessException){return "";}}
+        private static void Write(string file,string value){try{Directory.CreateDirectory(DirectoryPath);File.WriteAllText(Path.Combine(DirectoryPath,file),value);}catch(IOException){}catch(UnauthorizedAccessException){}}
+        public static bool LoadJurassic(){return Read("habitat.txt")=="Jurassic";}
+        public static void SaveJurassic(bool jurassic){Write("habitat.txt",jurassic?"Jurassic":"Aquarium");}
+        public static PetKind Load(bool jurassic){
+            PetKind kind;
+            if(Enum.TryParse(Read(jurassic?"dinosaur.txt":"pet.txt"),true,out kind)&&Enum.IsDefined(typeof(PetKind),kind)&&IsDinosaur(kind)==jurassic)return kind;
+            return jurassic?PetKind.Stegosaurus:PetKind.Puffer;
+        }
+        public static void Save(PetKind kind){Write(IsDinosaur(kind)?"dinosaur.txt":"pet.txt",kind.ToString());}
     }
     // Each species has its own original 40 x 32 pixel sprite and three moving poses.
     internal sealed class PetArt : IDisposable {
@@ -67,10 +77,82 @@ namespace Taskquarium {
                     Eye(g,28,12);
                     Rect(g,"#466275",33,18,2,2);
                     Rect(g,"#E5EAE2",34,17,2,1);
+                }else if(PetSettings.IsDinosaur(kind)){
+                    DrawDinosaur(g,kind,pose);
                 }
             }return bmp;
         }
         public PetArt(){foreach(PetKind kind in PetSettings.Choices){if(kind==PetKind.Puffer)continue;var sprites=new Bitmap[6];for(int i=0;i<3;i++){sprites[i]=DrawSprite(kind,i-1);sprites[i+3]=(Bitmap)sprites[i].Clone();sprites[i+3].RotateFlip(RotateFlipType.RotateNoneFlipX);}frames[kind]=sprites;}}
+        private static void DrawDinosaur(Graphics g, PetKind kind, int pose) {
+            if(kind==PetKind.Stegosaurus){
+                Poly(g,"#583E32",16-pose,23,21-pose,24,20-pose,29,22-pose,30,16-pose,31);
+                Poly(g,"#583E32",28+pose,23,32+pose,24,32+pose,28,34+pose,29,28+pose,30);
+                Poly(g,"#523940",3,13+pose,4,8+pose,7,14+pose,7,8+pose,10,15+pose,11,10,14,8,17,13,17,7,20,3,23,5,24,13,26,6,29,7,31,16,34,13,36,19,31,23,12,22);
+                Poly(g,"#A55749",12,15,12,11,14,9,17,15,18,8,20,4,22,6,23,15,27,7,29,9,30,17,34,14,35,19,29,21);
+                Poly(g,"#F6BE75",13,12,14,10,16,13,15,14,13,14);
+                Poly(g,"#EFAB69",18,11,20,5,22,7,22,11,20,10);
+                Poly(g,"#EEA26C",26,13,27,8,29,10,29,14,27,12);
+                Poly(g,"#59452E",1,13+pose,8,18+pose,13,17,17,14,26,14,31,17,34,20,38,20,40,23,39,26,34,27,29,25,23,27,13,26,8,23,3,20);
+                Poly(g,"#879051",2,15+pose,9,20+pose,14,18,18,15,25,15,30,18,33,21,38,21,39,23,38,25,34,26,28,23,24,26,14,25,9,22);
+                Poly(g,"#BEA56C",13,22,17,19,25,19,29,22,25,25,17,24);
+                Line(g,"#D3B883",17,16,25,16);
+                Poly(g,"#596441",13,23,19,23,18+pose,27,20+pose,30,19+pose,31,13+pose,31,13+pose,28);
+                Poly(g,"#9C9B5D",13,24,17,24,16+pose,28,18+pose,30,14+pose,30);
+                Poly(g,"#576043",25,23,29,23,28-pose,28,30-pose,31,25-pose,31);
+                Rect(g,"#F6DCA0",36,22,2,2);Rect(g,"#2D3029",37,22,1,2);
+            }else if(kind==PetKind.Brachiosaurus){
+                Poly(g,"#395254",14-pose,22,18-pose,22,19-pose,28,21-pose,29,16-pose,30);
+                Poly(g,"#395254",25+pose,20,29+pose,22,30+pose,29,32+pose,29,32+pose,31,26+pose,30);
+                Poly(g,"#32484C",0,23+pose,7,22+pose,13,16,20,13,25,13,27,8,29,3,34,1,38,2,40,5,39,8,34,10,32,18,29,24,24,27,15,26,8,25,1,25);
+                Poly(g,"#558E85",1,24+pose,8,23+pose,14,17,20,14,26,14,29,8,30,4,34,2,37,3,39,5,38,7,33,9,31,17,28,23,23,25,15,25,8,24);
+                Poly(g,"#9ABD9E",12,22,18,19,23,19,27,16,30,8,33,7,32,13,30,20,27,24,23,26,16,25);
+                Line(g,"#A2C2A6",16,17,23,15);Line(g,"#7FAF9B",28,11,31,4);
+                Poly(g,"#426C66",10,22,16,22,16+pose,28,19+pose,30,18+pose,31,12+pose,31,12+pose,28);
+                Poly(g,"#74A58E",11,23,14,23,15+pose,28,17+pose,30,13+pose,30);
+                Poly(g,"#416D67",23,21,28,20,27-pose,28,30-pose,31,24-pose,31,23-pose,28);
+                Line(g,"#81AC92",24,23,25-pose,28);
+                Rect(g,"#E6D6A3",34,4,2,2);Rect(g,"#203537",35,4,1,2);
+                Rect(g,"#B2CFAB",37,6,2,1);Rect(g,"#3D706A",19,17,2,1);Rect(g,"#3D706A",22,16,2,1);
+            }else if(kind==PetKind.Pachycephalosaurus){
+                int head=pose==1?6:0, stride=pose==-1?-2:1;
+                Poly(g,"#44374A",0,17,9,20,14,16,20,12,26,12,29,8+head,33,5+head,38,6+head,40,10+head,39,15+head,32,18+head,27,22,22,24,14,24,7,23);
+                Poly(g,"#886580",2,18,10,21,15,17,20,13,26,13,30,9+head,35,8+head,38,10+head,38,14+head,31,16+head,26,21,21,23,14,23,8,22);
+                Poly(g,"#D19178",27,11+head,28,7+head,31,4+head,36,4+head,39,7+head,39,10+head,34,9+head,30,12+head);
+                Poly(g,"#F6C998",29,7+head,32,4+head,35,4+head,37,6+head,32,6+head,30,9+head);
+                Poly(g,"#BC8B88",12,20,17,16,24,15,28,13+head,30,16+head,25,20,21,23,15,23);
+                Poly(g,"#48384A",16,21,23,20,24,25,22+stride,27,22+stride,29,26+stride,29,26+stride,31,19+stride,31,18+stride,27,20,25);
+                Poly(g,"#A37B91",17,21,22,21,22,25,20+stride,27,21+stride,30,23+stride,30,20+stride,30,19+stride,28,20,25);
+                Line(g,"#65455A",25,19,28,21);Line(g,"#65455A",28,21,30,20);
+                Rect(g,"#FFE9C6",35,11+head,3,2);Rect(g,"#332933",37,11+head,1,2);
+                Rect(g,"#65455A",36,15+head,3,1);Rect(g,"#DFAC92",17,17,2,1);
+                Line(g,"#E8AB94",30,7+head,36,5+head);
+                Poly(g,"#694B66",9,21,14,18,16,20,13,22);
+                Rect(g,"#62475D",26,13+head,1,2);Rect(g,"#F7D7A3",32,5+head,2,1);
+                Rect(g,"#EAC4AC",21+stride,30,1,1);
+            }else{
+                int head=pose<0?4:pose>0?2:0;
+                int jaw=pose>0?3:0, stride=pose*3;
+                Poly(g,"#493437",17,19,22,19,23-stride,24,20-stride,27,23-stride,29,16-stride,30,16-stride,26);
+                Poly(g,"#433137",0,11+head,8,14+head,14,13,19,11,24,13,27,7+head,30,5+head,32,2+head,34,5+head,39,5+head,40,9+head,38,11+head,38,13+head+jaw,32,15+head+jaw,29,13+head,26,21,21,24,15,23,8,20,2,16+head);
+                Poly(g,"#A75344",1,12+head,9,16+head,15,14,20,12,24,14,28,8+head,31,6+head,32,4+head,34,6+head,38,6+head,39,9+head,36,11+head,37,13+head+jaw,32,14+head+jaw,28,12+head,25,21,20,23,14,22,8,19);
+                Poly(g,"#DB986B",11,19,17,16,23,16,27,13+head,30,13+head,27,17+head,25,21,20,23,14,21);
+                Line(g,"#DA8960",10,16+head,18,13);Line(g,"#E19A6B",28,8+head,32,6+head);
+                Poly(g,"#75414A",15,14,17,13,18,18,17,20,16,17);
+                Poly(g,"#75414A",20,13,22,13,22,17,21,20,20,16);
+                Poly(g,"#653C40",18,18,23,18,25+stride,23,23+stride,27,26+stride,29,25+stride,31,18+stride,31,18+stride,27,20+stride,24);
+                Poly(g,"#BA6954",19,18,22,19,23+stride,23,21+stride,27,24+stride,30,20+stride,30,19+stride,27,21+stride,24);
+                Line(g,"#693F41",26,17,29,19);Line(g,"#EFAC82",29,19,31,18);
+                Rect(g,"#F3CE79",33,7+head,3,2);Rect(g,"#301F29",35,7+head,1,2);
+                if(jaw>0){
+                    PolygonMouth(g,head);
+                }else Line(g,"#493039",32,11+head,38,10+head);
+            }
+        }
+        private static void PolygonMouth(Graphics g,int head){
+            Poly(g,"#493039",31,11+head,38,10+head,37,13+head,33,14+head);
+            Rect(g,"#F9E1B4",34,11+head,1,2);
+            Rect(g,"#F9E1B4",36,11+head,1,1);
+        }
         public void DrawPortrait(Graphics graphics, PetKind kind, Rectangle area, int pose) {
             Bitmap frame = kind == PetKind.Puffer ? puffer.GetFrame(pose, false) : frames[kind][pose + 1];
             float scale = Math.Min(area.Width / (float)frame.Width, area.Height / (float)frame.Height);
@@ -78,8 +160,53 @@ namespace Taskquarium {
             var destination = new Rectangle(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height);
             graphics.DrawImage(frame, destination, 0, 0, frame.Width, frame.Height, GraphicsUnit.Pixel);
         }
-        public RectangleF Bounds(PufferMotion motion,PetKind kind){var b=motion.Bounds;if(kind==PetKind.Puffer)return b;float w=b.Width,h=b.Height;if(kind==PetKind.Axolotl||kind==PetKind.Shrimp){w*=1.1f;h*=.8f;}else if(kind==PetKind.Octopus||kind==PetKind.Jellyfish){w=h*.9f;}else if(kind==PetKind.OceanSunfish){w=h*1.25f;}return new RectangleF(b.X+(b.Width-w)/2,b.Y+(b.Height-h)/2,w,h);}
-        public void Draw(Graphics g,PufferMotion motion,PetKind kind,int width,int height){if(kind==PetKind.Puffer){puffer.Draw(g,motion,width,height);return;}var b=Bounds(motion,kind);double x=width/(double)AquariumArt.W,y=height/(double)AquariumArt.H;var dest=new Rectangle((int)Math.Round(b.X*x),(int)Math.Round(b.Y*y),Math.Max(1,(int)Math.Round(b.Width*x)),Math.Max(1,(int)Math.Round(b.Height*y)));bool flip=motion.FacingLeft&&kind!=PetKind.Octopus&&kind!=PetKind.Jellyfish;var frame=frames[kind][(flip?3:0)+motion.TailPose+1];g.DrawImage(frame,dest,0,0,frame.Width,frame.Height,GraphicsUnit.Pixel);}
+        public RectangleF Bounds(PufferMotion motion,PetKind kind){
+            var b=motion.Bounds;
+            if(PetSettings.IsDinosaur(kind)){
+                float height=b.Height*1.26f,width=height*1.25f;
+                if(kind==PetKind.Allosaurus){
+                    double shifted=motion.Phase+Math.PI/2;
+                    double progress=PredatorProgress(motion);
+                    double leg=Math.Floor(shifted/Math.PI);
+                    // The stride gathers speed late in each pass and eases to a stop before turning.
+                    double angle=(leg+progress*progress)*Math.PI;
+                    float center=78-(float)Math.Cos(angle)*35;
+                    float bounce=progress>.65?(float)(Math.Abs(Math.Sin(motion.Age*15))*Math.Sin((progress-.65)/.35*Math.PI)*2):0;
+                    return new RectangleF(center-width/2,JurassicArt.Ground-height-bounce,width,height);
+                }
+                if(kind==PetKind.Pachycephalosaurus){
+                    float contact=JurassicArt.StumpX-1-width*.45f;
+                    float center=Math.Min(b.X+b.Width/2,contact-6);
+                    double phase=motion.Phase%(Math.PI*2);
+                    double charge=Math.Max(0,Math.Min(1,Math.Min((phase-.74)/.44,(1.53-phase)/.29)));
+                    return new RectangleF(center+(contact-center)*(float)charge-width/2,JurassicArt.Ground-height,width,height);
+                }
+                return new RectangleF(b.X+(b.Width-width)/2,JurassicArt.Ground-height,width,height);
+            }
+            if(kind==PetKind.Puffer)return b;
+            float w=b.Width,h=b.Height;
+            if(kind==PetKind.Axolotl||kind==PetKind.Shrimp){w*=1.1f;h*=.8f;}else if(kind==PetKind.Octopus||kind==PetKind.Jellyfish){w=h*.9f;}else if(kind==PetKind.OceanSunfish){w=h*1.25f;}
+            return new RectangleF(b.X+(b.Width-w)/2,b.Y+(b.Height-h)/2,w,h);
+        }
+        private static double PredatorProgress(PufferMotion motion){
+            return ((motion.Phase+Math.PI/2)%Math.PI)/Math.PI;
+        }
+        public void Draw(Graphics g,PufferMotion motion,PetKind kind,int width,int height){
+            if(kind==PetKind.Puffer){puffer.Draw(g,motion,width,height);return;}
+            var b=Bounds(motion,kind);double x=width/(double)AquariumArt.W,y=height/(double)AquariumArt.H;
+            var dest=new Rectangle((int)Math.Round(b.X*x),(int)Math.Round(b.Y*y),Math.Max(1,(int)Math.Round(b.Width*x)),Math.Max(1,(int)Math.Round(b.Height*y)));
+            bool flip=motion.FacingLeft&&kind!=PetKind.Octopus&&kind!=PetKind.Jellyfish;
+            int pose=motion.TailPose;
+            if(kind==PetKind.Pachycephalosaurus){
+                double phase=motion.Phase%(Math.PI*2);
+                pose=phase>=.95&&phase<=1.33?1:Math.Min(0,pose);
+            }else if(kind==PetKind.Allosaurus){
+                double progress=PredatorProgress(motion);
+                pose=progress<.57?-1:((int)(motion.Age*13)%2);
+            }
+            var frame=frames[kind][(flip?3:0)+pose+1];
+            g.DrawImage(frame,dest,0,0,frame.Width,frame.Height,GraphicsUnit.Pixel);
+        }
         public void Dispose(){puffer.Dispose();foreach(var set in frames.Values)foreach(var frame in set)frame.Dispose();}
     }
 }
