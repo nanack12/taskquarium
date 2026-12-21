@@ -10,14 +10,15 @@ namespace Taskquarium {
     internal sealed class TankForm : Form {
         private readonly AquariumArt art=new AquariumArt();
         private readonly PufferMotion pufferMotion=new PufferMotion();
-        private readonly PufferSprite pufferSprite=new PufferSprite();
+        private readonly PetArt petArt=new PetArt();
+        private PetKind petKind=PetKind.Puffer;
         private const int FooterHeight=36;
         private int TankHeight {get{return Math.Max(1,ClientSize.Height-FooterHeight);}}
         private readonly SystemSampler sampler=new SystemSampler();
         private readonly Timer animation=new Timer(), sampling=new Timer(), updateTimer=new Timer();
         private ToolStripMenuItem updateItem; private ReadyUpdate readyUpdate; private bool checkingUpdate;
         private readonly ContextMenuStrip menu=new ContextMenuStrip();
-        private readonly Font titleFont=new Font("Consolas",13,FontStyle.Bold), smallFont=new Font("Segoe UI",9), labelFont=new Font("Segoe UI",10,FontStyle.Bold), detailFont=new Font("Segoe UI",10);
+        private readonly Font titleFont=new Font("Consolas",10,FontStyle.Bold), closeGlyphFont=new Font("Consolas",13,FontStyle.Bold), smallFont=new Font("Segoe UI",9), labelFont=new Font("Segoe UI",10,FontStyle.Bold), detailFont=new Font("Segoe UI",10);
         private TankStats stats;
         private double animationTime=0;
         private bool paused,compact,dragging;
@@ -30,13 +31,17 @@ namespace Taskquarium {
             Text="Taskquarium"; FormBorderStyle=FormBorderStyle.None; ClientSize=new Size(512,356); StartPosition=FormStartPosition.Manual; DoubleBuffered=true; TopMost=true; BackColor=Color.FromArgb(11,25,38); AutoScaleMode=AutoScaleMode.None; ShowInTaskbar=true;
             var area=Screen.PrimaryScreen.WorkingArea; Location=new Point(area.Right-Width-22,area.Bottom-Height-22);
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint,true);
-            stats=sampler.Read();
+            stats=sampler.Read();petKind=testing?PetKind.Puffer:PetSettings.Load();
             animation.Interval=16; animation.Tick+=(s,e)=> { double now=clock.Elapsed.TotalSeconds; double dt=Math.Max(0,Math.Min(.15,now-lastFrame)); lastFrame=now;if(!paused&&WindowState!=FormWindowState.Minimized){animationTime+=dt;pufferMotion.Advance(dt,stats.CpuReady?stats.Cpu:pufferMotion.SmoothedCpu);Invalidate();} };
             sampling.Interval=1000; sampling.Tick+=(s,e)=>{stats=sampler.Read();Invalidate();};
             var topItem=new ToolStripMenuItem("Always on top");topItem.Checked=true;topItem.Click+=(s,e)=>{TopMost=!TopMost;topItem.Checked=TopMost;};menu.Items.Add(topItem);
             var miniItem=new ToolStripMenuItem("Mini mode");miniItem.Click+=(s,e)=>{ToggleCompact();miniItem.Checked=compact;};menu.Items.Add(miniItem);
             var pauseItem=new ToolStripMenuItem("Pause animation");pauseItem.Click+=(s,e)=>{paused=!paused;pauseItem.Checked=paused;Invalidate();};menu.Items.Add(pauseItem);
             menu.Items.Add("Show system stats",null,(s,e)=>{selected="System overview";Invalidate();});
+            var petMenu=new ToolStripMenuItem("Choose pet");
+            foreach(PetKind choice in PetSettings.Choices){PetKind kind=choice;var item=new ToolStripMenuItem(PetSettings.Name(kind)){Checked=kind==petKind};item.Click+=(s,e)=>{petKind=kind;PetSettings.Save(kind);selected="";foreach(ToolStripMenuItem option in petMenu.DropDownItems)option.Checked=option==item;Invalidate();};petMenu.DropDownItems.Add(item);}
+            menu.Items.Add(petMenu);
+            menu.Items.Add("Clean aquarium...",null,(s,e)=>OpenCleanup());
             menu.Items.Add(new ToolStripSeparator());
             updateItem=new ToolStripMenuItem("Check for updates");updateItem.Click+=(s,e)=>UpdateClicked();menu.Items.Add(updateItem);
             menu.Items.Add(new ToolStripMenuItem("Version "+AutoUpdate.CurrentVersion){Enabled=false});
@@ -59,6 +64,7 @@ namespace Taskquarium {
             catch(Exception ex){if(!IsDisposed){updateItem.Text="Check failed - retry";if(manual)MessageBox.Show(this,"Could not check for updates.\r\n"+ex.Message,"Taskquarium",MessageBoxButtons.OK,MessageBoxIcon.Warning);}}
             finally{checkingUpdate=false;if(!IsDisposed){updateItem.Enabled=true;Invalidate();}}
         }
+        private void OpenCleanup(){selected="";Invalidate();using(var dialog=new CleanupDialog())dialog.ShowDialog(this);stats=sampler.Read();Invalidate();}
         private void ToggleCompact(){
             compact=!compact; var area=Screen.FromControl(this).WorkingArea; Point old=Location; Size prev=Size; ClientSize=compact?new Size(384,276):new Size(512,356);
             Location=new Point(Math.Max(area.Left,Math.Min(old.X+prev.Width-Width,area.Right-Width)),Math.Max(area.Top,Math.Min(old.Y+prev.Height-Height,area.Bottom-Height)));Invalidate();
@@ -73,16 +79,16 @@ namespace Taskquarium {
             if(e.Y>=TankHeight){selected=selected=="System overview"?"":"System overview";Invalidate();return;}
             var point=new PointF(e.X*AquariumArt.W/(float)Width,e.Y*AquariumArt.H/(float)TankHeight);
             string target="";
-            if(pufferMotion.Bounds.Contains(point))target="Puffer / CPU";
+            if(petArt.Bounds(pufferMotion,petKind).Contains(point))target=PetSettings.Name(petKind)+" / CPU";
             else if(art.JellyHit.Contains(point))target="Jellyfish / Network";
-            else if(art.CrabHit.Contains(point))target="Crab / Processes";
+            else if(art.CrabHit.Contains(point)){OpenCleanup();return;}
             else foreach(var r in art.FishHits)if(r.Contains(point)){target="School / Memory";break;}
             selected=(selected==target)?"":target;Invalidate();
         }
         private void HandleMove(object sender,MouseEventArgs e){
             if(dragging){Point p=Cursor.Position;Location=new Point(windowStart.X+p.X-dragStart.X,windowStart.Y+p.Y-dragStart.Y);return;}
             var q=new PointF(e.X*AquariumArt.W/(float)Width,e.Y*AquariumArt.H/(float)TankHeight);
-            bool fish=pufferMotion.Bounds.Contains(q)||art.JellyHit.Contains(q)||art.CrabHit.Contains(q);foreach(var r in art.FishHits) fish|=r.Contains(q);
+            bool fish=petArt.Bounds(pufferMotion,petKind).Contains(q)||art.JellyHit.Contains(q)||art.CrabHit.Contains(q);foreach(var r in art.FishHits) fish|=r.Contains(q);
             Cursor=(e.Y>=TankHeight||fish||closeButton.Contains(e.Location)||menuButton.Contains(e.Location)||minButton.Contains(e.Location)||popupClose.Contains(e.Location))?Cursors.Hand:Cursors.Default;
         }
         private Color C(string h){return ColorTranslator.FromHtml(h);}
@@ -111,13 +117,13 @@ namespace Taskquarium {
         private void DrawScene(Graphics g){
             g.InterpolationMode=InterpolationMode.NearestNeighbor;g.PixelOffsetMode=PixelOffsetMode.Half;
             var bitmap=art.Render(stats,animationTime);g.DrawImage(bitmap,new Rectangle(0,0,Width,TankHeight),0,0,AquariumArt.W,AquariumArt.H,GraphicsUnit.Pixel);
-            pufferSprite.Draw(g,pufferMotion,Width,TankHeight);
+            petArt.Draw(g,pufferMotion,petKind,Width,TankHeight);
             g.PixelOffsetMode=PixelOffsetMode.Default;
             int barHeight=TankHeight*14/AquariumArt.H;
             Fill(g,"#112A3A",new Rectangle(2,2,Width-4,barHeight-1));
             Fill(g,"#77BABF",new Rectangle(1,1,Width-2,1));Fill(g,"#386F7C",new Rectangle(1,barHeight,Width-2,1));
             Fill(g,"#D99271",new Rectangle(13,barHeight/2-3,10,6));Fill(g,"#D99271",new Rectangle(9,barHeight/2-5,4,10));Fill(g,"#F7D9AC",new Rectangle(16,barHeight/2-3,3,3));Fill(g,"#1D3442",new Rectangle(19,barHeight/2-2,2,2));
-            TextAt(g,"Taskquarium",titleFont,"#D9ECE9",29,Math.Max(1,(barHeight-20)/2));
+            TextAt(g,"Taskquarium",titleFont,"#D9ECE9",29,Math.Max(1,(barHeight-16)/2));
             closeButton=new Rectangle(Width-30,2,28,barHeight-2);minButton=new Rectangle(Width-58,2,28,barHeight-2);menuButton=new Rectangle(Width-86,2,28,barHeight-2);
             using(var p=new Pen(C("#B6D1D3"),1.4f)){
                 int cy=barHeight/2,cx=closeButton.X+14;g.DrawLine(p,cx-4,cy-4,cx+4,cy+4);g.DrawLine(p,cx+4,cy-4,cx-4,cy+4);g.DrawLine(p,minButton.X+9,cy+3,minButton.X+19,cy+3);
@@ -125,7 +131,7 @@ namespace Taskquarium {
             for(int i=0;i<3;i++)Fill(g,"#B6D1D3",new Rectangle(menuButton.X+8+i*5,barHeight/2-1,2,2)); if(readyUpdate!=null)Fill(g,"#F0BE77",new Rectangle(menuButton.X+23,4,5,5));
             if(selected.Length>0){
                 int pw=compact?215:235,ph=145; int px=Width-pw-14,py=barHeight+10;popup=new Rectangle(px,py,pw,ph);popupClose=new Rectangle(px+pw-25,py+4,21,22);
-                Fill(g,"#0D2635",popup);Stroke(g,"#70B6BE",popup);TextAt(g,selected,labelFont,"#D4EFEA",px+10,py+6);TextAt(g,"×",titleFont,"#C7DDDF",px+pw-20,py+5);
+                Fill(g,"#0D2635",popup);Stroke(g,"#70B6BE",popup);TextAt(g,selected,labelFont,"#D4EFEA",px+10,py+6);TextAt(g,"×",closeGlyphFont,"#C7DDDF",px+pw-20,py+5);
                 TextAt(g,"CPU",detailFont,"#A6CBD0",px+10,py+31);TextAt(g,Percent(stats.Cpu,stats.CpuReady),labelFont,"#E5F2EF",px+pw-58,py+30);DrawBar(g,px+10,py+52,pw-20,stats.Cpu,stats.CpuReady);
                 TextAt(g,"RAM",detailFont,"#A6CBD0",px+10,py+63);TextAt(g,Percent(stats.Ram,stats.RamReady),labelFont,"#E5F2EF",px+pw-58,py+62);DrawBar(g,px+10,py+84,pw-20,stats.Ram,stats.RamReady);
                 TextAt(g,stats.NetReady?"↓ "+Rate(stats.NetDown)+"  ↑ "+Rate(stats.NetUp):"Network: sampling...",smallFont,"#C4D9DD",px+10,py+97);
@@ -134,7 +140,7 @@ namespace Taskquarium {
             DrawMetricsFooter(g);
         }
         protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);DrawScene(e.Graphics);}
-        protected override void Dispose(bool disposing){if(disposing){animation.Dispose();sampling.Dispose();updateTimer.Dispose();art.Dispose();pufferSprite.Dispose();menu.Dispose();titleFont.Dispose();smallFont.Dispose();labelFont.Dispose();detailFont.Dispose();}base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing){animation.Dispose();sampling.Dispose();updateTimer.Dispose();art.Dispose();petArt.Dispose();menu.Dispose();titleFont.Dispose();closeGlyphFont.Dispose();smallFont.Dispose();labelFont.Dispose();detailFont.Dispose();}base.Dispose(disposing);}
         public void Test(string directory){
             // Motion continuity regression: sample jumps must not jump the puffer's center or size.
             var motion=new PufferMotion();
@@ -152,7 +158,9 @@ namespace Taskquarium {
             Down(this,new MouseEventArgs(MouseButtons.Left,1,click.X,click.Y,0)); if(selected!="Puffer / CPU")throw new InvalidOperationException("Puffer click mapping failed.");
             using(var b=new Bitmap(Width,Height)){using(var g=Graphics.FromImage(b))DrawScene(g);b.Save(Path.Combine(directory,"detail.png"),ImageFormat.Png);}
             ToggleCompact();using(var b=new Bitmap(Width,Height)){using(var g=Graphics.FromImage(b))DrawScene(g);b.Save(Path.Combine(directory,"mini.png"),ImageFormat.Png);}
-            Down(this,new MouseEventArgs(MouseButtons.Left,1,popupClose.X+3,popupClose.Y+3,0));if(selected!="")throw new InvalidOperationException("Popup dismissal failed."); File.WriteAllText(Path.Combine(directory,"test-result.txt"),"PASS: CPU, RAM, network, continuous motion, metrics footer, normal, details, click, dismissal and mini rendering\r\nCPU "+stats.Cpu.ToString("0.0")+"%; RAM "+stats.Ram.ToString("0.0")+"%; NET "+stats.NetDown.ToString("0")+" down / "+stats.NetUp.ToString("0")+" up bytes/s; Processes "+stats.ProcessCount);
+            Down(this,new MouseEventArgs(MouseButtons.Left,1,popupClose.X+3,popupClose.Y+3,0));if(selected!="")throw new InvalidOperationException("Popup dismissal failed.");
+            ToggleCompact();foreach(PetKind kind in PetSettings.Choices){petKind=kind;selected="";using(var b=new Bitmap(Width,Height)){using(var g=Graphics.FromImage(b))DrawScene(g);b.Save(Path.Combine(directory,kind.ToString()+".png"),ImageFormat.Png);}var bounds=petArt.Bounds(pufferMotion,kind);var at=new Point((int)((bounds.X+bounds.Width/2)*Width/AquariumArt.W),(int)((bounds.Y+bounds.Height/2)*TankHeight/AquariumArt.H));Down(this,new MouseEventArgs(MouseButtons.Left,1,at.X,at.Y,0));if(selected!=PetSettings.Name(kind)+" / CPU")throw new InvalidOperationException("Pet click mapping failed: "+kind);}
+            File.WriteAllText(Path.Combine(directory,"test-result.txt"),"PASS: CPU, RAM, network, continuous motion, metrics footer, six pet designs, pet click mapping and mini rendering\r\nCPU "+stats.Cpu.ToString("0.0")+"%; RAM "+stats.Ram.ToString("0.0")+"%; NET "+stats.NetDown.ToString("0")+" down / "+stats.NetUp.ToString("0")+" up bytes/s; Processes "+stats.ProcessCount);
         }
     }
     static class Program {
@@ -160,6 +168,7 @@ namespace Taskquarium {
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
             if(args.Length>0&&args[0]=="--apply-update"){AutoUpdate.Apply(args);return;}
             if(args.Length==2&&args[0]=="--update-test"){try{AutoUpdate.SelfTest(args[1]);}catch(Exception ex){File.WriteAllText(args[1],"FAIL: "+ex);Environment.ExitCode=1;}return;}
+            if(args.Length==2&&args[0]=="--memory-test"){try{MemoryCleaner.SelfTest(args[1]);}catch(Exception ex){File.WriteAllText(args[1],"FAIL: "+ex);Environment.ExitCode=1;}return;}
             if(args.Length==2&&args[0]=="--self-test"){Directory.CreateDirectory(args[1]);try{using(var f=new TankForm(true))f.Test(args[1]);}catch(Exception ex){File.WriteAllText(Path.Combine(args[1],"test-result.txt"),"FAIL: "+ex);Environment.ExitCode=1;}return;}
             Application.Run(new TankForm(false));
         }
