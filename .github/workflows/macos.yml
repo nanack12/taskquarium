@@ -2,8 +2,12 @@ name: Build Taskquarium for macOS
 
 on:
   push:
-    paths: ['macos/**', '.github/workflows/macos.yml']
+    branches: [main]
+    paths: ['macos/**', 'src/AssemblyInfo.cs', '.github/workflows/macos.yml']
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -18,3 +22,19 @@ jobs:
         with:
           name: Taskquarium-mac
           path: macos/dist/Taskquarium-mac.zip
+      - name: Attach to the GitHub release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/.*AssemblyInformationalVersion("\([^"]*\)").*/\1/p' src/AssemblyInfo.cs)
+          tag="v$version"
+          # The Windows workflow creates the release; wait for it (up to ~15 min).
+          for i in $(seq 1 30); do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" macos/dist/Taskquarium-mac.zip --clobber
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "Release $tag not found; zip remains available as a workflow artifact."
