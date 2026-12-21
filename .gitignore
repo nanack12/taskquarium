@@ -1,0 +1,5 @@
+Taskquarium.exe
+*.pdb
+.taskquarium-update/
+release/
+test-output/
