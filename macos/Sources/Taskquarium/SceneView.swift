@@ -1,16 +1,19 @@
 import SwiftUI
 import AppKit
 
-/// Integrates pet phase over time so speed can change smoothly with CPU.
+/// Same pet motion model as the Windows tank: smoothed CPU drives speed and size.
 final class Motion {
     private(set) var phase = 0.0
+    private(set) var age = 0.0
+    private(set) var cpu = 0.0   // smoothed, 0...100
     private var last = 0.0
-    func advance(_ t: Double, speed: Double) -> Double {
+    func advance(_ t: Double, cpu target: Double) {
         if last == 0 { last = t }
-        let dt = min(0.1, max(0, t - last))
+        let dt = min(0.15, max(0, t - last))
         last = t
-        phase += dt * speed
-        return phase
+        cpu += (min(100, max(0, target)) - cpu) * (1 - exp(-dt / 1.25))
+        phase += (0.5 + cpu * 0.0045) * dt
+        age += dt
     }
 }
 
@@ -21,14 +24,13 @@ struct SceneView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
             GeometryReader { geo in
                 let t = timeline.date.timeIntervalSinceReferenceDate
-                let cpu = model.sample.cpu / 100
-                let phase = model.motion.advance(t, speed: 0.5 + 1.5 * cpu)
-                scene(size: geo.size, t: t, phase: phase, cpu: cpu)
+                model.motion.advance(t, cpu: model.sample.cpu)
+                scene(size: geo.size, t: t)
             }
         }
     }
 
-    private func scene(size: CGSize, t: Double, phase: Double, cpu: Double) -> some View {
+    private func scene(size: CGSize, t: Double) -> some View {
         let s = size.width / 256.0
         let jurassic = model.habitat == .jurassic
         return ZStack(alignment: .topLeading) {
@@ -40,7 +42,7 @@ struct SceneView: View {
                 if jurassic { drawJurassic(p, t: t) } else { drawAquarium(p, t: t) }
             }
             if jurassic { raptors(t: t, s: s) }
-            pet(t: t, phase: phase, cpu: cpu, s: s, jurassic: jurassic)
+            pet(s: s)
         }
         .frame(width: size.width, height: size.height)
         .clipped()
@@ -48,23 +50,69 @@ struct SceneView: View {
 
     // MARK: pet
 
+    private static let ground = 127.0
+
+    private func petRect(_ m: Motion, _ kind: PetKind) -> CGRect {
+        let bh = 30 + m.cpu * 0.20
+        let turn = min(1, abs(cos(m.phase)) * 5.5)
+        let bw = bh * 32 / 28 * (0.76 + 0.24 * turn)
+        let bx = 78 + sin(m.phase) * 29 - bw / 2
+        let by = 76 + sin(m.age * 1.25) * 9 - bh / 2
+        if kind.isDinosaur {
+            let h = bh * 1.26, w = h * 1.25
+            let ground = SceneView.ground
+            switch kind {
+            case .Allosaurus:
+                let shifted = m.phase + Double.pi / 2
+                let progress = shifted.truncatingRemainder(dividingBy: Double.pi) / Double.pi
+                let leg = (shifted / Double.pi).rounded(.down)
+                let angle = (leg + progress * progress) * Double.pi
+                let center = 78 - cos(angle) * 35
+                let bounce = progress > 0.65 ? abs(sin(m.age * 15)) * sin((progress - 0.65) / 0.35 * Double.pi) * 2 : 0
+                return CGRect(x: center - w / 2, y: ground - h - bounce, width: w, height: h)
+            case .Pachycephalosaurus:
+                let contact = 139.0 - 1 - w * 0.45
+                let center = min(bx + bw / 2, contact - 6)
+                let phase = m.phase.truncatingRemainder(dividingBy: 2 * Double.pi)
+                let charge = max(0, min(1, min((phase - 0.74) / 0.44, (1.53 - phase) / 0.29)))
+                return CGRect(x: center + (contact - center) * charge - w / 2, y: ground - h, width: w, height: h)
+            default:
+                return CGRect(x: bx + bw / 2 - w / 2, y: ground - h, width: w, height: h)
+            }
+        }
+        var w = bw, h = bh
+        switch kind {
+        case .Axolotl, .Shrimp: w *= 1.1; h *= 0.8
+        case .Octopus, .Jellyfish: w = h * 0.9
+        case .OceanSunfish: w = h * 1.25
+        default: break
+        }
+        return CGRect(x: bx + (bw - w) / 2, y: by + (bh - h) / 2, width: w, height: h)
+    }
+
+    private func tailPose(_ m: Motion, _ kind: PetKind) -> Int {
+        let wave = sin(m.age * 7)
+        let pose = wave > 0.35 ? 1 : (wave < -0.35 ? -1 : 0)
+        if kind == .Pachycephalosaurus {
+            let ph = m.phase.truncatingRemainder(dividingBy: 2 * Double.pi)
+            return (ph >= 0.95 && ph <= 1.33) ? 1 : min(0, pose)
+        }
+        return pose
+    }
+
     @ViewBuilder
-    private func pet(t: Double, phase: Double, cpu: Double, s: CGFloat, jurassic: Bool) -> some View {
-        let k = (jurassic ? 1.2 : 1.4) + 1.2 * cpu
-        let w = 40 * k, h = 32 * k
-        let cx = 128 + sin(phase) * max(0, 128 - w / 2 - 6)
-        let cy: Double = jurassic
-            ? 129 - h / 2 - abs(sin(phase * 4)) * 2
-            : max(28 + h / 2, min(130 - h / 2, 66 + sin(phase * 0.7 + 1) * 16))
-        let fixed = model.pet == .Octopus || model.pet == .Jellyfish
-        let flip = cos(phase) < 0 && !fixed
-        let poses = [0, 1, 2, 1]
-        let index = poses[Int(t * (4 + 6 * cpu)) % 4]
-        if let img = ArtStore.shared.frame(model.pet, index) {
+    private func pet(s: CGFloat) -> some View {
+        let m = model.motion
+        let kind = model.pet
+        let r = petRect(m, kind)
+        let fixed = kind == .Octopus || kind == .Jellyfish
+        let flip = cos(m.phase) < 0 && !fixed
+        let pose = tailPose(m, kind)
+        if let img = ArtStore.shared.frame(kind, pose + 1) {
             Image(nsImage: img).interpolation(.none).resizable()
-                .frame(width: w * s, height: h * s)
+                .frame(width: r.width * s, height: r.height * s)
                 .scaleEffect(x: flip ? -1 : 1, y: 1)
-                .position(x: cx * s, y: cy * s)
+                .position(x: r.midX * s, y: r.midY * s)
         }
     }
 
