@@ -1,0 +1,20 @@
+name: Build Taskquarium for macOS
+
+on:
+  push:
+    paths: ['macos/**', '.github/workflows/macos.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build app
+        run: ./macos/tools/make-app.sh
+      - name: Zip app
+        run: cd macos/dist && ditto -c -k --keepParent Taskquarium.app Taskquarium-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Taskquarium-mac
+          path: macos/dist/Taskquarium-mac.zip

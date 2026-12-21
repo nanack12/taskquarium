@@ -3,3 +3,6 @@ Taskquarium.exe
 .taskquarium-update/
 release/
 test-output/
+
+macos/dist/
+macos/.build/

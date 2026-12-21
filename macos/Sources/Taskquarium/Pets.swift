@@ -28,10 +28,20 @@ final class ArtStore {
 
     func image(_ name: String) -> NSImage? {
         if let cached = cache[name] { return cached }
-        guard let url = Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "Art"),
+        guard let url = resourceURL(name),
               let image = NSImage(contentsOf: url) else { return nil }
         cache[name] = image
         return image
+    }
+    /// Inside a packaged .app the SwiftPM resource bundle lives in Contents/Resources;
+    /// when run via `swift run` fall back to Bundle.module.
+    private func resourceURL(_ name: String) -> URL? {
+        if let dir = Bundle.main.resourceURL?.appendingPathComponent("Taskquarium_Taskquarium.bundle"),
+           let bundle = Bundle(url: dir),
+           let url = bundle.url(forResource: name, withExtension: "png", subdirectory: "Art") {
+            return url
+        }
+        return Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "Art")
     }
     func background(_ habitat: Habitat) -> NSImage? { image(habitat == .jurassic ? "jurassic" : "aquarium") }
     func frame(_ kind: PetKind, _ index: Int) -> NSImage? { image("\(kind.rawValue)-\(index % 3)") }

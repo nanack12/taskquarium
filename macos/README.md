@@ -10,3 +10,6 @@ Menu-bar pixel pet with live CPU and RAM readouts. Click it to open a mini windo
 - Not yet included: network stats, memory cleaning, auto-update, a signed `.app` bundle.
 
 **Status:** written on Windows and not yet compiled or run on a Mac. Expect small build fixes on first `swift build`.
+
+## Build a double-clickable app
+`./tools/make-app.sh` (on a Mac) creates `dist/Taskquarium.app`. It is only ad-hoc signed: first launch via right-click → Open. The `Build Taskquarium for macOS` GitHub Action also produces a `Taskquarium-mac` zip artifact.
