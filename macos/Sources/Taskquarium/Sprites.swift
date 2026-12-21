@@ -41,6 +41,13 @@ struct Painter {
         path.closeSubpath()
         ctx.fill(path, with: .color(c))
     }
+    /// Polygon from a flat x,y,x,y,... list (matches the Windows renderer's call style).
+    func poly(_ c: Color, _ v: Double...) {
+        var points: [(Double, Double)] = []
+        var i = 0
+        while i + 1 < v.count { points.append((v[i], v[i + 1])); i += 2 }
+        polygon(points, c)
+    }
     func sprite(_ rows: [String], _ palette: [Character: Color], x: Double, y: Double, size: Double, flip: Bool) {
         let width = rows[0].count
         for (j, row) in rows.enumerated() {

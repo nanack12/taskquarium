@@ -42,6 +42,9 @@ struct SceneView: View {
             }
             if jurassic { raptors(t: t, s: s) }
             pet(s: s)
+            if jurassic {
+                Canvas { context, _ in drawFeeding(Painter(ctx: context, s: s), t: t) }
+            }
         }
         .frame(width: size.width, height: size.height)
         .clipped()
@@ -146,6 +149,7 @@ struct SceneView: View {
         p.rect(84 + (sin(t * 0.85) * 4).rounded(), 119, 7, 1, c("#C0C5A0"))
         p.rect(195 + (sin(t * 0.77 + 1) * 4).rounded(), 119, 6, 1, c("#B6C4A6"))
         p.rect(21 + (sin(t * 0.8 + 2) * 3).rounded(), 118, 6, 1, c("#9BA98B"))
+        if model.pet == .Pachycephalosaurus { drawStump(p) } else { drawBrowsePlant(p) }
         // Flyer
         let fx = 46 + (sin(t * 0.21) * 20).rounded(), fy = 37 + (sin(t * 0.67) * 3).rounded(), wing = (sin(t * 2.6) * 2).rounded()
         p.polygon([(fx - 9, fy + wing), (fx - 4, fy - 3), (fx, fy - 1), (fx + 4, fy - 3), (fx + 9, fy + wing), (fx + 4, fy - 1), (fx, fy + 1), (fx - 4, fy - 1)], c("#805D63"))
@@ -164,6 +168,60 @@ struct SceneView: View {
             let b = raptorBounds(i, t: t)
             p.oval(b.rect.minX + 4, b.ground - 1, b.rect.width - 5, 3, c("#84704F"))
         }
+    }
+
+    private func drawBrowsePlant(_ p: Painter) {
+        let c = Color(hex:)
+        p.poly(c("#58523D"), 122,128, 125,104, 128,86, 130,68, 133,68, 131,94, 129,114, 128,127)
+        for i in 0..<6 {
+            let y = Double(73 + i * 8), stem = Double(131 - i)
+            p.poly(c("#556B47"), stem,y+6, 120,y, 118,y-4, stem-3,y-1, stem+1,y+3)
+            p.poly(c("#8E9C62"), stem,y+3, 119,y-4, 124,y-4, stem-2,y-1)
+            p.poly(c("#637A4D"), stem,y+8, stem+8,y+1, stem+14,y-1, stem+12,y+5, stem+2,y+10)
+            p.poly(c("#9CA76D"), stem+4,y+6, stem+8,y+1, stem+13,y-1, stem+10,y+3)
+        }
+    }
+
+    private func drawStump(_ p: Painter) {
+        let c = Color(hex:)
+        let m = model.motion
+        let progress = (m.phase.truncatingRemainder(dividingBy: 2 * Double.pi) - 1.18) / 0.35
+        let impact = progress >= 0 && progress < 1
+        let shake = impact ? (sin(progress * 15) * 3 * (1 - progress)).rounded() : 0
+        let x = 139 + shake
+        p.poly(c("#4B3D35"), x,88, x+5,83, x+15,84, x+19,89, x+16,120, x+21,127, x+12,125, x+8,128, x+1,126, x-3,127, x+1,120)
+        p.poly(c("#896445"), x+2,88, x+7,85, x+16,87, x+17,90, x+14,121, x+17,125, x+10,123, x+3,125, x+3,118)
+        p.oval(x+2, 84, 15, 7, c("#C09565"))
+        p.oval(x+6, 85, 8, 3, c("#9F754E"))
+        p.rect(x+7, 93, 2, 21, c("#6E503C"))
+        p.rect(x+11, 92, 2, 27, c("#AC8053"))
+        if impact {
+            let bh = 30 + m.cpu * 0.20
+            let y = 127 - Double(Int(bh * 1.26 * 0.69))
+            p.rect(x - 4 - Double(Int(progress * 9)), y - 4 - Double(Int(progress * 6)), 2, 2, c("#F8D88D"))
+            p.rect(x + 3 + Double(Int(progress * 8)), y + 2 + Double(Int(progress * 5)), 3, 2, c("#D7AB75"))
+            p.rect(x + 1 + Double(Int(progress * 4)), y - 9 - Double(Int(progress * 4)), 2, 1, c("#F8D88D"))
+        }
+    }
+
+    /// Leaves being nibbled when a herbivore faces the plant (drawn above the dinosaur).
+    private func drawFeeding(_ p: Painter, t: Double) {
+        let kind = model.pet, m = model.motion
+        guard kind == .Stegosaurus || kind == .Brachiosaurus, cos(m.phase) >= 0 else { return }
+        let r = petRect(m, kind)
+        let brach = kind == .Brachiosaurus
+        let mouthX = r.minX + r.width * (brach ? 0.92 : 0.94)
+        let mouthY = r.minY + r.height * (brach ? 0.20 : 0.70)
+        guard abs(mouthX - 126) <= 7, mouthY >= 66, mouthY <= 122 else { return }
+        let c = Color(hex:)
+        let phase = (m.age * 2.4).truncatingRemainder(dividingBy: 1)
+        let x = mouthX.rounded(), y = mouthY.rounded()
+        let tip = x + (4 * (1 - phase)).rounded()
+        if phase < 0.72 {
+            p.poly(c("#5F7842"), x-2,y+1, tip+4,y-5, tip+4,y-1, x+1,y+3)
+            p.poly(c("#B4C47B"), x-1,y, tip+3,y-5, tip+3,y-2, x+1,y+1)
+        }
+        p.rect(x + 3 - Double(Int(phase * 5)), y + 2 + Double(Int(phase * 5)), 2, 1, c("#C1C980"))
     }
 
     // MARK: Aquarium
