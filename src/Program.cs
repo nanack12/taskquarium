@@ -5,6 +5,7 @@ using System.Drawing.Imaging;
 using System.Diagnostics;
 using System.Windows.Forms;
 using System.IO;
+using System.Security.Principal;
 
 namespace Taskquarium {
     internal sealed class TankForm : Form {
@@ -29,18 +30,20 @@ namespace Taskquarium {
         private readonly Stopwatch clock=Stopwatch.StartNew();
         private double lastFrame;
         public TankForm(bool testing){
-            Text="Taskquarium"; FormBorderStyle=FormBorderStyle.None; ClientSize=new Size(512,356); StartPosition=FormStartPosition.Manual; DoubleBuffered=true; TopMost=true; BackColor=Color.FromArgb(11,25,38); AutoScaleMode=AutoScaleMode.None; ShowInTaskbar=true;
+            compact=!testing;
+            Text="Taskquarium"; FormBorderStyle=FormBorderStyle.None; ClientSize=compact?new Size(384,276):new Size(512,356); StartPosition=FormStartPosition.Manual; DoubleBuffered=true; TopMost=true; BackColor=Color.FromArgb(11,25,38); AutoScaleMode=AutoScaleMode.None; ShowInTaskbar=true;
             var area=Screen.PrimaryScreen.WorkingArea; Location=new Point(area.Right-Width-22,area.Bottom-Height-22);
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint,true);
             stats=sampler.Read();petKind=testing?PetKind.Puffer:PetSettings.Load();
             animation.Interval=16; animation.Tick+=(s,e)=> { double now=clock.Elapsed.TotalSeconds; double dt=Math.Max(0,Math.Min(.15,now-lastFrame)); lastFrame=now;if(!paused&&WindowState!=FormWindowState.Minimized){animationTime+=dt;pufferMotion.Advance(dt,stats.CpuReady?stats.Cpu:pufferMotion.SmoothedCpu);Invalidate();} };
             sampling.Interval=1000; sampling.Tick+=(s,e)=>RefreshStats();
             var topItem=new ToolStripMenuItem("Always on top");topItem.Checked=true;topItem.Click+=(s,e)=>{TopMost=!TopMost;topItem.Checked=TopMost;};menu.Items.Add(topItem);
-            var miniItem=new ToolStripMenuItem("Mini mode");miniItem.Click+=(s,e)=>{ToggleCompact();miniItem.Checked=compact;};menu.Items.Add(miniItem);
-            var pauseItem=new ToolStripMenuItem("Pause animation");pauseItem.Click+=(s,e)=>{paused=!paused;pauseItem.Checked=paused;Invalidate();};menu.Items.Add(pauseItem);
+            var miniItem=new ToolStripMenuItem("Mini mode"){Checked=compact};miniItem.Click+=(s,e)=>{ToggleCompact();};menu.Items.Add(miniItem);
+            Resize+=(s,e)=>miniItem.Checked=compact;
+            var pauseItem=new ToolStripMenuItem("Pause animation");pauseItem.Click+=(s,e)=>{paused=!paused;pauseItem.Checked=paused;if(trayMetrics!=null)trayMetrics.SetPaused(paused);Invalidate();};menu.Items.Add(pauseItem);
             menu.Items.Add("Show system stats",null,(s,e)=>{selected="System overview";Invalidate();});
             var petMenu=new ToolStripMenuItem("Choose pet");
-            foreach(PetKind choice in PetSettings.Choices){PetKind kind=choice;var item=new ToolStripMenuItem(PetSettings.Name(kind)){Checked=kind==petKind};item.Click+=(s,e)=>{petKind=kind;PetSettings.Save(kind);selected="";foreach(ToolStripMenuItem option in petMenu.DropDownItems)option.Checked=option==item;Invalidate();};petMenu.DropDownItems.Add(item);}
+            foreach(PetKind choice in PetSettings.Choices){PetKind kind=choice;var item=new ToolStripMenuItem(PetSettings.Name(kind)){Checked=kind==petKind};item.Click+=(s,e)=>{petKind=kind;PetSettings.Save(kind);selected="";foreach(ToolStripMenuItem option in petMenu.DropDownItems)option.Checked=option==item;if(trayMetrics!=null)trayMetrics.SetPet(kind);Invalidate();};petMenu.DropDownItems.Add(item);}
             menu.Items.Add(petMenu);
             menu.Items.Add("Clean aquarium...",null,(s,e)=>OpenCleanup());
             menu.Items.Add(new ToolStripSeparator());
@@ -49,12 +52,12 @@ namespace Taskquarium {
             menu.Items.Add("Exit Taskquarium",null,(s,e)=>Close());
             ContextMenuStrip=menu;
             if(!testing){
-                trayMetrics=new TrayMetrics(RestoreFromTray,Close,stats);
+                trayMetrics=new TrayMetrics(RestoreFromTray,Close,stats,petArt,petKind);
                 VisibleChanged+=(s,e)=>{
                     lastFrame=clock.Elapsed.TotalSeconds;
                     if(!Disposing&&!IsDisposed)animation.Enabled=Visible;
                 };
-                sampling.Start();Shown+=(s,e)=>CheckUpdates(false);updateTimer.Interval=21600000;updateTimer.Tick+=(s,e)=>CheckUpdates(false);updateTimer.Start();
+                sampling.Start();Shown+=(s,e)=>{trayMetrics.RefreshPlacement();CheckUpdates(false);};updateTimer.Interval=21600000;updateTimer.Tick+=(s,e)=>CheckUpdates(false);updateTimer.Start();
             }
             MouseDown+=Down;MouseMove+=HandleMove;MouseUp+=(s,e)=>{dragging=false;Capture=false;};
             MouseDoubleClick+=(s,e)=>{if(e.Y<TankHeight*14/AquariumArt.H&&e.X<Width-110)ToggleCompact();};
@@ -74,7 +77,7 @@ namespace Taskquarium {
         }
         private void RefreshStats(){
             stats=sampler.Read();
-            if(trayMetrics!=null)trayMetrics.Update(stats);
+            if(trayMetrics!=null){trayMetrics.Update(stats);trayMetrics.RefreshPlacement();}
             if(Visible)Invalidate();
         }
         protected override void OnResize(EventArgs e){
@@ -186,7 +189,7 @@ namespace Taskquarium {
             ToggleCompact();using(var b=new Bitmap(Width,Height)){using(var g=Graphics.FromImage(b))DrawScene(g);b.Save(Path.Combine(directory,"mini.png"),ImageFormat.Png);}
             Down(this,new MouseEventArgs(MouseButtons.Left,1,popupClose.X+3,popupClose.Y+3,0));if(selected!="")throw new InvalidOperationException("Popup dismissal failed.");
             ToggleCompact();foreach(PetKind kind in PetSettings.Choices){petKind=kind;selected="";using(var b=new Bitmap(Width,Height)){using(var g=Graphics.FromImage(b))DrawScene(g);b.Save(Path.Combine(directory,kind.ToString()+".png"),ImageFormat.Png);}var bounds=petArt.Bounds(pufferMotion,kind);var at=new Point((int)((bounds.X+bounds.Width/2)*Width/AquariumArt.W),(int)((bounds.Y+bounds.Height/2)*TankHeight/AquariumArt.H));Down(this,new MouseEventArgs(MouseButtons.Left,1,at.X,at.Y,0));if(selected!=PetSettings.Name(kind)+" / CPU")throw new InvalidOperationException("Pet click mapping failed: "+kind);}
-            File.WriteAllText(Path.Combine(directory,"test-result.txt"),"PASS: CPU, RAM, network, continuous motion, metrics footer, six pet designs, pet click mapping and mini rendering\r\nCPU "+stats.Cpu.ToString("0.0")+"%; RAM "+stats.Ram.ToString("0.0")+"%; NET "+stats.NetDown.ToString("0")+" down / "+stats.NetUp.ToString("0")+" up bytes/s; Processes "+stats.ProcessCount);
+            File.WriteAllText(Path.Combine(directory,"test-result.txt"),"PASS: CPU, RAM, network, continuous motion, metrics footer, "+PetSettings.Choices.Length+" pet designs, pet click mapping and mini rendering\r\nCPU "+stats.Cpu.ToString("0.0")+"%; RAM "+stats.Ram.ToString("0.0")+"%; NET "+stats.NetDown.ToString("0")+" down / "+stats.NetUp.ToString("0")+" up bytes/s; Processes "+stats.ProcessCount);
         }
     }
     static class Program {
@@ -196,7 +199,17 @@ namespace Taskquarium {
             if(args.Length==2&&args[0]=="--update-test"){try{AutoUpdate.SelfTest(args[1]);}catch(Exception ex){File.WriteAllText(args[1],"FAIL: "+ex);Environment.ExitCode=1;}return;}
             if(args.Length==2&&args[0]=="--memory-test"){try{MemoryCleaner.SelfTest(args[1]);}catch(Exception ex){File.WriteAllText(args[1],"FAIL: "+ex);Environment.ExitCode=1;}return;}
             if(args.Length==2&&args[0]=="--self-test"){Directory.CreateDirectory(args[1]);try{using(var f=new TankForm(true))f.Test(args[1]);}catch(Exception ex){File.WriteAllText(Path.Combine(args[1],"test-result.txt"),"FAIL: "+ex);Environment.ExitCode=1;}return;}
-            Application.Run(new TankForm(false));
+            // Use the same lock across copies of the executable in this user's Windows session.
+            string mutexName;
+            using(var identity=WindowsIdentity.GetCurrent())mutexName=@"Local\Taskquarium."+identity.User.Value;
+            using(var instance=new System.Threading.Mutex(false,mutexName)){
+                try{if(!instance.WaitOne(0))return;}
+                catch(System.Threading.AbandonedMutexException){
+                    // The preceding process exited without releasing the lock.
+                }
+                try{Application.Run(new TankForm(false));}
+                finally{instance.ReleaseMutex();}
+            }
         }
     }
 }

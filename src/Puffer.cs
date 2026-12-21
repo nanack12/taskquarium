@@ -69,10 +69,11 @@ namespace Taskquarium {
             return b;
         }
         public PufferSprite(){for(int i=0;i<3;i++){frames[i]=Create(i-1);frames[3+i]=(Bitmap)frames[i].Clone();frames[3+i].RotateFlip(RotateFlipType.RotateNoneFlipX);}}
+        public Bitmap GetFrame(int pose, bool facingLeft){return frames[(facingLeft?3:0)+pose+1];}
         public void Draw(Graphics g,PufferMotion motion, int width,int tankHeight){
             RectangleF b=motion.Bounds; double sx=width/(double)AquariumArt.W,sy=tankHeight/(double)AquariumArt.H;
             var dest=new Rectangle((int)Math.Round(b.X*sx),(int)Math.Round(b.Y*sy),Math.Max(1,(int)Math.Round(b.Width*sx)),Math.Max(1,(int)Math.Round(b.Height*sy)));
-            Bitmap sprite=frames[(motion.FacingLeft?3:0)+motion.TailPose+1];
+            Bitmap sprite=GetFrame(motion.TailPose,motion.FacingLeft);
             g.DrawImage(sprite,dest,0,0,sprite.Width,sprite.Height,GraphicsUnit.Pixel);
         }
         public void Dispose(){foreach(var f in frames)f.Dispose();}

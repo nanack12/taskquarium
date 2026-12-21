@@ -6,10 +6,10 @@ using System.Drawing.Imaging;
 using System.IO;
 
 namespace Taskquarium {
-    internal enum PetKind { Puffer, Clownfish, Axolotl, Octopus, Jellyfish, Shrimp }
+    internal enum PetKind { Puffer, Clownfish, Axolotl, Octopus, Jellyfish, Shrimp, OceanSunfish }
     internal static class PetSettings {
         public static readonly PetKind[] Choices=(PetKind[])Enum.GetValues(typeof(PetKind));
-        public static string Name(PetKind kind){return kind.ToString();}
+        public static string Name(PetKind kind){return kind==PetKind.OceanSunfish?"Ocean Sunfish":kind.ToString();}
         private static string PathName {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Taskquarium","pet.txt");}}
         public static PetKind Load(){try {PetKind kind;if(File.Exists(PathName)&&Enum.TryParse(File.ReadAllText(PathName).Trim(),true,out kind)&&Enum.IsDefined(typeof(PetKind),kind))return kind;}catch{}return PetKind.Puffer;}
         public static void Save(PetKind kind){try{Directory.CreateDirectory(Path.GetDirectoryName(PathName));File.WriteAllText(PathName,kind.ToString());}catch{}}
@@ -49,11 +49,36 @@ namespace Taskquarium {
                     Poly(g,"#B86A64",1,15+pose,9,11,11,17,7,22+pose,0,24+pose,4,19+pose);Poly(g,"#F3A18D",2,16+pose,9,13,9,18,4,23+pose,5,19+pose);
                     for(int i=0;i<5;i++){int x=7+i*4,y=18-(int)(Math.Sin(i*.44)*7);Oval(g,"#B76761",x,y,10,12);Oval(g,"#EF9C87",x+1,y+1,8,10);Rect(g,"#FFD3AE",x+2,y+3,2,6);Line(g,"#A95D61",x+3,y+9,x+2+pose,y+15);}
                     Oval(g,"#C4766F",24,7,15,17);Oval(g,"#F6B19B",25,8,13,15);Rect(g,"#FEE0BC",28,9,6,2);Eye(g,32,11);Line(g,"#E9A79A",35,8,39,2+pose);Line(g,"#E9A79A",34,8,38,0);Line(g,"#D78A7E",31,21,36,27+pose);Line(g,"#D78A7E",28,22,32,29+pose);
+                }else if(kind==PetKind.OceanSunfish){
+                    // Tall paired fins and a blunt rear edge give the mola its silhouette.
+                    Poly(g,"#466275",13,10,15+pose,0,19+pose,2,23,10);
+                    Poly(g,"#87ADBF",15,10,16+pose,2,18+pose,3,21,10);
+                    Poly(g,"#466275",12,21,16+pose,31,20+pose,29,23,21);
+                    Poly(g,"#729EAF",14,21,17+pose,29,19+pose,28,21,21);
+                    Poly(g,"#466275",7,9,10,10,10,23,6,24,3,21,4,19,2,17,4,14,3,12);
+                    Poly(g,"#7096A7",6,11,9,12,9,22,6,22,5,19,4,17,6,14,5,13);
+                    Oval(g,"#466275",7,6,29,22);
+                    Oval(g,"#8BAEBE",8,7,27,20);
+                    Oval(g,"#B4CFD7",10,8,22,15);
+                    Oval(g,"#D8E6E2",16,16,17,10);
+                    Poly(g,"#638799",18,16,23,16,20,20,15,21,16,18);
+                    Line(g,"#A1C1CA",17,18,21,17);
+                    Rect(g,"#DDEBE7",13,10,5,1);
+                    Eye(g,28,12);
+                    Rect(g,"#466275",33,18,2,2);
+                    Rect(g,"#E5EAE2",34,17,2,1);
                 }
             }return bmp;
         }
         public PetArt(){foreach(PetKind kind in PetSettings.Choices){if(kind==PetKind.Puffer)continue;var sprites=new Bitmap[6];for(int i=0;i<3;i++){sprites[i]=DrawSprite(kind,i-1);sprites[i+3]=(Bitmap)sprites[i].Clone();sprites[i+3].RotateFlip(RotateFlipType.RotateNoneFlipX);}frames[kind]=sprites;}}
-        public RectangleF Bounds(PufferMotion motion,PetKind kind){var b=motion.Bounds;if(kind==PetKind.Puffer)return b;float w=b.Width,h=b.Height;if(kind==PetKind.Axolotl||kind==PetKind.Shrimp){w*=1.1f;h*=.8f;}else if(kind==PetKind.Octopus||kind==PetKind.Jellyfish){w=h*.9f;}return new RectangleF(b.X+(b.Width-w)/2,b.Y+(b.Height-h)/2,w,h);}
+        public void DrawPortrait(Graphics graphics, PetKind kind, Rectangle area, int pose) {
+            Bitmap frame = kind == PetKind.Puffer ? puffer.GetFrame(pose, false) : frames[kind][pose + 1];
+            float scale = Math.Min(area.Width / (float)frame.Width, area.Height / (float)frame.Height);
+            int width = (int)Math.Round(frame.Width * scale), height = (int)Math.Round(frame.Height * scale);
+            var destination = new Rectangle(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height);
+            graphics.DrawImage(frame, destination, 0, 0, frame.Width, frame.Height, GraphicsUnit.Pixel);
+        }
+        public RectangleF Bounds(PufferMotion motion,PetKind kind){var b=motion.Bounds;if(kind==PetKind.Puffer)return b;float w=b.Width,h=b.Height;if(kind==PetKind.Axolotl||kind==PetKind.Shrimp){w*=1.1f;h*=.8f;}else if(kind==PetKind.Octopus||kind==PetKind.Jellyfish){w=h*.9f;}else if(kind==PetKind.OceanSunfish){w=h*1.25f;}return new RectangleF(b.X+(b.Width-w)/2,b.Y+(b.Height-h)/2,w,h);}
         public void Draw(Graphics g,PufferMotion motion,PetKind kind,int width,int height){if(kind==PetKind.Puffer){puffer.Draw(g,motion,width,height);return;}var b=Bounds(motion,kind);double x=width/(double)AquariumArt.W,y=height/(double)AquariumArt.H;var dest=new Rectangle((int)Math.Round(b.X*x),(int)Math.Round(b.Y*y),Math.Max(1,(int)Math.Round(b.Width*x)),Math.Max(1,(int)Math.Round(b.Height*y)));bool flip=motion.FacingLeft&&kind!=PetKind.Octopus&&kind!=PetKind.Jellyfish;var frame=frames[kind][(flip?3:0)+motion.TailPose+1];g.DrawImage(frame,dest,0,0,frame.Width,frame.Height,GraphicsUnit.Pixel);}
         public void Dispose(){puffer.Dispose();foreach(var set in frames.Values)foreach(var frame in set)frame.Dispose();}
     }
