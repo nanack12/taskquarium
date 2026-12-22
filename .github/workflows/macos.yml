@@ -25,9 +25,16 @@ jobs:
       - name: Verify app bundle
         run: |
           app=macos/dist/Taskquarium.app
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Taskquarium"
-          plutil -lint "$app/Contents/Info.plist"
-          codesign --verify --deep --strict "$app"
+          verify() {
+            if ! output=$("$@" 2>&1); then
+              echo "::error::$1 failed: ${output//$'\n'/; }"
+              return 1
+            fi
+            printf '%s\n' "$output"
+          }
+          verify lipo "$app/Contents/MacOS/Taskquarium" -verify_arch arm64 x86_64
+          verify plutil -lint "$app/Contents/Info.plist"
+          verify codesign --verify --deep --strict "$app"
       - name: Zip app
         run: cd macos/dist && ditto -c -k --keepParent Taskquarium.app Taskquarium-mac.zip
       - uses: actions/upload-artifact@v4
