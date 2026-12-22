@@ -3,6 +3,8 @@ name: Build Taskquarium for macOS
 on:
   workflow_call:
   workflow_dispatch:
+  push:
+    branches: [verify/mac-aquarium-fish]
 
 permissions:
   contents: read

@@ -67,6 +67,14 @@ enum Pixels {
     static let crab = ["oo.............oo", "oyo...w...w...oyo", ".oys..K...K..syo.", "..ss..ooooo..ss..", "...soooooooos....", "..sooyooooyoos...", ".s.ooooooooo.s...", "s..s.........s..s", "..s...........s.."]
     static let jelly = [".......sbbbs.......", ".....sbbbbbbbs.....", "....sbbwwbbbbbs....", "...sbbwwbbbbbbbs...", "..sbbbbbbbbbbbbbbs..", "..sbbwbwwbwwbbbbbs..", "..aaaaaaaaaaaaaaaa..", "...s.s..s..s..s....", "....s.s..s..s.s....", "...s...s..s..s.....", "....s.s....s..s....", ".....s.s..s.........", "......s.....s......."]
     static let fishPalette: [Character: Color] = ["s": Color(hex: "#244B66"), "b": Color(hex: "#77AAB5"), "w": Color(hex: "#D9D8C8"), "K": Color(hex: "#152F40"), "a": Color(hex: "#D49C8D"), "o": Color(hex: "#E58477")]
+    static let appFishPalettes: [[Character: Color]] = [
+        ("#77B9C8", "#C9EDF0"), ("#D79C80", "#FFE2C6"), ("#A997BF", "#E7DCF2"),
+        ("#92B188", "#D3E9BD"), ("#C9B87D", "#F5EAC2"),
+    ].map { pair in
+        let body = Color(hex: pair.0)
+        return ["s": Color(hex: "#254653"), "b": body, "w": Color(hex: pair.1),
+                "K": Color(hex: "#152F40"), "a": body, "o": Color(hex: "#DF967E")]
+    }
     static let jellyPalette: [Character: Color] = ["s": Color(hex: "#8F82AE"), "b": Color(hex: "#B7A5D0"), "a": Color(hex: "#D1B4D7"), "w": Color(hex: "#E7C9E2")]
     static let crabPalette: [Character: Color] = ["o": Color(hex: "#E19A83"), "y": Color(hex: "#F7BA95"), "s": Color(hex: "#AA6C65"), "w": Color(hex: "#FCE2CB"), "K": Color(hex: "#2B3340")]
 }

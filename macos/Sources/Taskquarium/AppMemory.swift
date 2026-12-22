@@ -66,10 +66,15 @@ struct AppMemorySampler {
 
 struct AppRoster {
     private(set) var slots = [AppMemory?](repeating: nil, count: 5)
+    private(set) var hasSample = false
+    private var live: [String: AppMemory] = [:]
     private var sightings: [String: Int] = [:]
 
+    func app(id: String) -> AppMemory? { live[id] }
+
     mutating func refresh(_ ranked: [AppMemory]) {
-        let live = Dictionary(ranked.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        hasSample = true
+        live = Dictionary(ranked.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let top = ranked.prefix(slots.count)
         let leading = Set(top.map(\.id))
         sightings = sightings.filter { leading.contains($0.key) }

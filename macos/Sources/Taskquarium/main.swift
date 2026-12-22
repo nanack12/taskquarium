@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func tick() {
         ticks += 1
         if ticks % 15 == 1 { model.sample = sampler.sample() }  // ~1 Hz stats
-        if popover.isShown && model.habitat == .jurassic { sampleAppsIfNeeded() }
+        if popover.isShown { sampleAppsIfNeeded() }
         guard let button = statusItem.button else { return }
         let s = model.sample
         // Pet animates faster under CPU load.
