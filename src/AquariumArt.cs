@@ -16,7 +16,48 @@ namespace Taskquarium {
         private static readonly string[] Jelly={".......sbbbs.......", ".....sbbbbbbbs.....", "....sbbwwbbbbbs....", "...sbbwwbbbbbbbs...", "..sbbbbbbbbbbbbbbs..", "..sbbwbwwbwwbbbbbs..", "..aaaaaaaaaaaaaaaa..", "...s.s..s..s..s....", "....s.s..s..s.s....", "...s...s..s..s.....", "....s.s....s..s....", ".....s.s..s.........", "......s.....s......."};
         public RectangleF JellyHit, CrabHit;
         public List<RectangleF> FishHits=new List<RectangleF>();
-        public AquariumArt(){ using(var g=Graphics.FromImage(background)) DrawBackground(g); }
+        private readonly Dictionary<char,string>[] appPalettes;
+        private readonly Dictionary<char,string> schoolPalette;
+        private readonly AppMemory[] appFish=new AppMemory[ProcessFish.Capacity];
+        private readonly RectangleF[] appBounds=new RectangleF[ProcessFish.Capacity];
+        public AquariumArt(){
+            using(var g=Graphics.FromImage(background))DrawBackground(g);
+            appPalettes=new[]{
+                AppPalette("#77B9C8","#C9EDF0"),AppPalette("#D79C80","#FFE2C6"),
+                AppPalette("#A997BF","#E7DCF2"),AppPalette("#92B188","#D3E9BD"),AppPalette("#C9B87D","#F5EAC2")
+            };
+            schoolPalette=Pal("s#244B66","b#77AAB5","w#D9D8C8","K#152F40","a#D49C8D","o#E58477");
+        }
+        private Dictionary<char,string> AppPalette(string body,string highlight){
+            return Pal("s#254653","b"+body,"w"+highlight,"K#152F40","a"+body,"o#DF967E");
+        }
+        public AppMemory AppAt(PointF point){
+            for(int i=appFish.Length-1;i>=0;i--){
+                if(appFish[i]==null)continue;
+                var hit=appBounds[i];
+                hit.Inflate(2,3);
+                if(hit.Contains(point))return appFish[i];
+            }
+            return null;
+        }
+        public RectangleF AppBounds(string path){
+            for(int i=0;i<appFish.Length;i++){
+                if(appFish[i]!=null&&StringComparer.OrdinalIgnoreCase.Equals(appFish[i].Path,path))return appBounds[i];
+            }
+            return RectangleF.Empty;
+        }
+        public Bitmap CaptureFish(string path,int schoolIndex,double time,out bool headRight){
+            headRight=false;
+            int slot=path==null?-1:Array.FindIndex(appFish,app=>app!=null&&StringComparer.OrdinalIgnoreCase.Equals(app.Path,path));
+            int index=slot<0?schoolIndex:slot;
+            if(index<0)return null;
+            double phase=slot<0?time*(.55+index*.015)+index*.33:time*(.42+index*.03)+index*1.2;
+            headRight=Math.Cos(phase)>0;
+            var bitmap=new Bitmap(Fish[0].Length,Fish.Length,PixelFormat.Format32bppPArgb);
+            using(var g=Graphics.FromImage(bitmap))
+                Sprite(g,Fish,slot<0?schoolPalette:appPalettes[slot],0,0,1,headRight);
+            return bitmap;
+        }
         private Color C(string hex){ return ColorTranslator.FromHtml(hex); }
         private SolidBrush B(Color c){ int key=c.ToArgb(); SolidBrush b; if(!brushes.TryGetValue(key,out b)){b=new SolidBrush(c); brushes[key]=b;} return b; }
         private SolidBrush B(string s){ SolidBrush b; if(!namedBrushes.TryGetValue(s,out b)){b=B(C(s));namedBrushes[s]=b;}return b; }
@@ -84,7 +125,7 @@ namespace Taskquarium {
                 int x1=(int)Math.Round(x+a*size),x2=(int)Math.Round(x+(a+1)*size),y1=(int)Math.Round(y+j*size),y2=(int)Math.Round(y+(j+1)*size); R(g,col,x1,y1,Math.Max(1,x2-x1),Math.Max(1,y2-y1));
             }
         }
-        public Bitmap Render(TankStats stats,double time){
+        public Bitmap Render(TankStats stats,double time,AppMemory[] apps=null,string heldApp=null,int heldSchool=-1){
             using(var g=Graphics.FromImage(frame)){
                 g.SmoothingMode=SmoothingMode.None; g.DrawImageUnscaled(background,0,0);
                 // Animated surface shimmer, kept below title bar.
@@ -95,11 +136,26 @@ namespace Taskquarium {
                     float t=(float)((time*(9+i%3*2)+i*14.1)%105);int x=8+(i*37)%239+(int)(Math.Sin(time+i)*1.5),y=137-(int)t;
                     int size=i%5==0?4:2; R(g,"#4D91A1",x,y,size,1);R(g,"#4D91A1",x-1,y+1,1,size);R(g,"#75BDC5",x+size,y+1,1,size);R(g,"#75BDC5",x,y+size+1,size,1);if(size>2)R(g,"#C2E4E2",x,y+1,1,1);
                 }
-                FishHits.Clear(); int count=stats.RamReady?Math.Max(1,Math.Min(10,(int)Math.Ceiling(stats.Ram/10))):4;
-                var fp=Pal("s#244B66","b#77AAB5","w#D9D8C8","K#152F40","a#D49C8D","o#E58477");
-                for(int i=0;i<count;i++){
-                    double phase=time*(0.55+i*0.015)+i*.33;float x=(float)(130+Math.Sin(phase)*48+(i%3)*13),y=(float)(66+(i%4)*10+Math.Sin(time*1.8+i)*3);
-                    bool flip=Math.Cos(phase)>0;float size=0.82f+(i%2)*.15f;Sprite(g,Fish,fp,x,y,size,flip);FishHits.Add(new RectangleF(x,y,19*size,9*size));
+                FishHits.Clear();
+                if(apps==null)Array.Clear(appFish,0,appFish.Length);
+                else Array.Copy(apps,appFish,appFish.Length);
+                if(apps!=null){
+                    for(int i=0;i<apps.Length;i++){
+                        if(apps[i]==null)continue;
+                        double phase=time*(.42+i*.03)+i*1.2;
+                        float x=(float)(127+Math.Sin(phase)*22+(i%2)*27),y=(float)(65+i*12+Math.Sin(time+i)*3);
+                        float size=(float)(.85+Math.Min(.4,Math.Log10(1+apps[i].Bytes/104857600.0)*.26));
+                        if(!StringComparer.OrdinalIgnoreCase.Equals(heldApp,apps[i].Path))Sprite(g,Fish,appPalettes[i],x,y,size,Math.Cos(phase)>0);
+                        appBounds[i]=new RectangleF(x,y,Fish[0].Length*size,Fish.Length*size);
+                    }
+                }else{
+                    int count=stats.RamReady?Math.Max(1,Math.Min(10,(int)Math.Ceiling(stats.Ram/10))):4;
+                    for(int i=0;i<count;i++){
+                        double phase=time*(0.55+i*0.015)+i*.33;float x=(float)(130+Math.Sin(phase)*48+(i%3)*13),y=(float)(66+(i%4)*10+Math.Sin(time*1.8+i)*3);
+                        bool flip=Math.Cos(phase)>0;float size=0.82f+(i%2)*.15f;
+                        if(i!=heldSchool)Sprite(g,Fish,schoolPalette,x,y,size,flip);
+                        FishHits.Add(new RectangleF(x,y,19*size,9*size));
+                    }
                 }
                 float jx=(float)(203+Math.Sin(time*.55)*7),jy=(float)(46+Math.Sin(time*1.2)*6);float js=(float)(1.35+Math.Sin(time*3)*.08);Sprite(g,Jelly,Pal("s#8F82AE","b#B7A5D0","a#D1B4D7","w#E7C9E2"),jx,jy,js,false);JellyHit=new RectangleF(jx,jy,21*js,14*js);
                 float cx=(float)(157+Math.Sin(time*.4)*17),cy=129;Sprite(g,Crab,Pal("o#E19A83","y#F7BA95","s#AA6C65","w#FCE2CB","K#2B3340"),cx,cy,1.25f,Math.Cos(time*.4)<0);CrabHit=new RectangleF(cx,cy,23,12);

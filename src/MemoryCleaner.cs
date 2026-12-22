@@ -17,15 +17,16 @@ namespace Taskquarium {
     }
     internal static class MemoryCleaner {
         private const uint QueryLimited=0x1000, SetQuota=0x0100, TokenQuery=0x0008;
-        [DllImport("kernel32.dll",SetLastError=true)] private static extern IntPtr OpenProcess(uint access,bool inherit,int pid);
-        [DllImport("kernel32.dll",SetLastError=true)] private static extern bool CloseHandle(IntPtr handle);
+        [DllImport("kernel32.dll",SetLastError=true)] internal static extern IntPtr OpenProcess(uint access,bool inherit,int pid);
+        [DllImport("kernel32.dll",SetLastError=true)] internal static extern bool CloseHandle(IntPtr handle);
         [DllImport("advapi32.dll",SetLastError=true)] private static extern bool OpenProcessToken(IntPtr process,uint access,out IntPtr token);
         [DllImport("psapi.dll",SetLastError=true)] private static extern bool EmptyWorkingSet(IntPtr process);
         private static readonly HashSet<string> Excluded=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"system","idle","registry","smss","csrss","wininit","services","lsass","winlogon","svchost","dwm","explorer","taskmgr","securityhealthservice","msmpeng","fontdrvhost","sihost","shellexperiencehost","startmenuexperiencehost","searchhost","applicationframehost","runtimebroker","taskquarium"};
-        private static bool CurrentUser(IntPtr process){
+        internal static bool CurrentUser(IntPtr process){
             IntPtr token;if(!OpenProcessToken(process,TokenQuery,out token))return false;
             try{using(var owner=new WindowsIdentity(token))using(var current=WindowsIdentity.GetCurrent())return owner.User!=null&&owner.User.Equals(current.User);}catch{return false;}finally{CloseHandle(token);}
         }
+        internal static bool IsAppName(string name){return !Excluded.Contains(name);}
         private static bool Eligible(Process p){
             try{using(var self=Process.GetCurrentProcess())return p.Id!=self.Id&&p.SessionId==self.SessionId&&p.MainWindowHandle!=IntPtr.Zero&&!Excluded.Contains(p.ProcessName);}catch{return false;}
         }

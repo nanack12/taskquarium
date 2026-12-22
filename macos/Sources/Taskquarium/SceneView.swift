@@ -19,6 +19,25 @@ final class Motion {
 
 struct SceneView: View {
     @ObservedObject var model: MonitorModel
+    @State private var hoveredRaptor: Int?
+    @State private var pinnedRaptor: Int?
+    @State private var press: RaptorPress?
+    @State private var drop: RaptorDrop?
+
+    private struct RaptorPress {
+        let id = UUID()
+        let index: Int
+        let app: AppMemory?
+        let frame: Int
+        let facesLeft: Bool
+        var pointer: CGPoint
+        var held = false
+    }
+
+    private struct RaptorDrop {
+        let press: RaptorPress
+        let at = Date().timeIntervalSinceReferenceDate
+    }
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
@@ -26,6 +45,12 @@ struct SceneView: View {
                 let t = timeline.date.timeIntervalSinceReferenceDate
                 scene(size: geo.size, t: t, step: model.motion.advance(t, cpu: model.sample.cpu))
             }
+        }
+        .onChange(of: model.habitat) { _ in
+            hoveredRaptor = nil
+            pinnedRaptor = nil
+            press = nil
+            drop = nil
         }
     }
 
@@ -44,9 +69,11 @@ struct SceneView: View {
             pet(s: s)
             if jurassic {
                 Canvas { context, _ in drawFeeding(Painter(ctx: context, s: s), t: t) }
+                raptorInteraction(t: t, s: s, size: size)
             }
         }
         .frame(width: size.width, height: size.height)
+        .coordinateSpace(name: "habitat")
         .clipped()
     }
 
@@ -133,15 +160,122 @@ struct SceneView: View {
 
     @ViewBuilder
     private func raptors(t: Double, s: CGFloat) -> some View {
-        ForEach(0..<packSize(), id: \.self) { i in
+        let count = max(packSize(), (press?.index ?? -1) + 1)
+        ForEach(0..<count, id: \.self) { i in
             let b = raptorBounds(i, t: t)
             if let img = ArtStore.shared.raptor((Int(t * 10) + i) % 3) {
                 Image(nsImage: img).interpolation(.none).resizable()
                     .frame(width: b.rect.width * s, height: b.rect.height * s)
                     .scaleEffect(x: cos(b.phase) < 0 ? -1 : 1, y: 1)
+                    .opacity((press?.index == i && press?.held == true) || drop?.press.index == i ? 0.001 : 1)
+                    .contentShape(Rectangle())
+                    .onHover { inside in
+                        if inside { hoveredRaptor = i }
+                        else if hoveredRaptor == i { hoveredRaptor = nil }
+                    }
+                    .gesture(raptorGesture(i, frame: (Int(t * 10) + i) % 3, facesLeft: cos(b.phase) < 0))
                     .position(x: b.rect.midX * s, y: b.rect.midY * s)
             }
         }
+    }
+
+    private func appForRaptor(_ index: Int) -> AppMemory? {
+        guard model.apps.slots.indices.contains(index) else { return nil }
+        return model.apps.slots[index]
+    }
+
+    private func raptorGesture(_ index: Int, frame: Int, facesLeft: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("habitat"))
+            .onChanged { value in
+                if press == nil {
+                    drop = nil
+                    let next = RaptorPress(index: index, app: appForRaptor(index), frame: frame,
+                                           facesLeft: facesLeft, pointer: value.location)
+                    press = next
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
+                        guard press?.id == next.id else { return }
+                        press?.held = true
+                        pinnedRaptor = nil
+                    }
+                } else if press?.index == index {
+                    press?.pointer = value.location
+                }
+            }
+            .onEnded { value in
+                guard var ending = press, ending.index == index else { return }
+                press = nil
+                if ending.held {
+                    ending.pointer = value.location
+                    drop = RaptorDrop(press: ending)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {
+                        if drop?.press.id == ending.id { drop = nil }
+                    }
+                } else if abs(value.translation.width) <= 8 && abs(value.translation.height) <= 8 {
+                    pinnedRaptor = pinnedRaptor == index ? nil : index
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func raptorInteraction(t: Double, s: CGFloat, size: CGSize) -> some View {
+        if let held = press, held.held {
+            let home = raptorBounds(held.index, t: t).rect
+            let point = CGPoint(x: max(12, min(size.width - 12, held.pointer.x)),
+                                y: max(12, min(size.height - 12, held.pointer.y + 8)))
+            raptorPortrait(held, bounds: home, scale: s, zoom: 1.35, angle: 22 + sin(t * 8) * 5)
+                .overlay(Rectangle().strokeBorder(Color(hex: "#E5BD85").opacity(0.8), lineWidth: 1).padding(-3))
+                .position(point)
+                .allowsHitTesting(false)
+            raptorCard(app: held.app, followsHeldApp: true, point: point, size: size)
+        } else if let drop = drop {
+            let home = raptorBounds(drop.press.index, t: t).rect
+            let progress = min(1, max(0, (t - drop.at) / 0.36))
+            let x = drop.press.pointer.x + (home.midX * s - drop.press.pointer.x) * progress
+            let y = drop.press.pointer.y + (home.midY * s - drop.press.pointer.y) * progress * progress
+            raptorPortrait(drop.press, bounds: home, scale: s, zoom: 1 + (1 - progress) * 0.35, angle: 22 * (1 - progress))
+                .position(x: x, y: y)
+                .allowsHitTesting(false)
+        } else if let index = pinnedRaptor ?? hoveredRaptor, index < packSize() {
+            let bounds = raptorBounds(index, t: t).rect
+            raptorCard(app: appForRaptor(index), followsHeldApp: false,
+                       point: CGPoint(x: bounds.midX * s, y: bounds.midY * s), size: size)
+        }
+    }
+
+    @ViewBuilder
+    private func raptorPortrait(_ grip: RaptorPress, bounds: CGRect, scale: CGFloat, zoom: Double, angle: Double) -> some View {
+        if let image = ArtStore.shared.raptor(grip.frame) {
+            Image(nsImage: image).interpolation(.none).resizable()
+                .frame(width: bounds.width * scale * CGFloat(zoom), height: bounds.height * scale * CGFloat(zoom))
+                .scaleEffect(x: grip.facesLeft ? -1 : 1, y: 1)
+                .rotationEffect(.degrees(grip.facesLeft ? -angle : angle))
+        }
+    }
+
+    private func raptorCard(app: AppMemory?, followsHeldApp: Bool, point: CGPoint, size: CGSize) -> some View {
+        let width: CGFloat = 142, height: CGFloat = 43
+        let updated = app.flatMap { previous in model.apps.slots.compactMap { $0 }.first { $0.id == previous.id } }
+        let value = followsHeldApp && app != nil ? (updated?.reading ?? "--") : (app?.reading ?? String(format: "%.0f%%", model.sample.ram))
+        let right = point.x + width / 2 + 17
+        let left = point.x - width / 2 - 17
+        let x = right + width / 2 <= size.width - 5 ? right : max(width / 2 + 5, left)
+        let y = max(height / 2 + 4, min(size.height - height / 2 - 4, point.y - 8))
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(app?.name ?? "System RAM").font(.system(size: 11, weight: .bold)).lineLimit(1)
+            HStack {
+                Text("Memory").foregroundColor(Color(hex: "#DFC19B"))
+                Spacer()
+                Text(value).fontWeight(.semibold).monospacedDigit()
+            }
+            .font(.system(size: 10))
+        }
+        .padding(.horizontal, 8)
+        .frame(width: width, height: height)
+        .foregroundColor(Color(hex: "#F5E8CA"))
+        .background(Color(hex: "#302720"))
+        .overlay(Rectangle().strokeBorder(Color(hex: "#E5BD85"), lineWidth: 1))
+        .position(x: x, y: y)
+        .allowsHitTesting(false)
     }
 
     private func drawJurassic(_ p: Painter, t: Double) {

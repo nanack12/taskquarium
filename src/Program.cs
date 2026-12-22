@@ -8,7 +8,7 @@ using System.IO;
 using System.Security.Principal;
 
 namespace Taskquarium {
-    internal sealed class TankForm : Form {
+    internal sealed partial class TankForm : Form {
         private readonly AquariumArt art=new AquariumArt();
         private readonly JurassicArt jurassicArt=new JurassicArt();
         private readonly PufferMotion pufferMotion=new PufferMotion();
@@ -17,6 +17,10 @@ namespace Taskquarium {
         private const int FooterHeight=36;
         private int TankHeight {get{return Math.Max(1,ClientSize.Height-FooterHeight);}}
         private readonly SystemSampler sampler=new SystemSampler();
+        private readonly ProcessFish processFish=new ProcessFish();
+        private bool samplingApps,appsReady;
+        private double lastAppSample=double.NegativeInfinity;
+        private AppMemory selectedApp,hoveredApp;
         private readonly Timer animation=new Timer(), sampling=new Timer(), updateTimer=new Timer();
         private readonly TrayMetrics trayMetrics;
         private ToolStripMenuItem updateItem; private ReadyUpdate readyUpdate; private bool checkingUpdate;
@@ -46,7 +50,7 @@ namespace Taskquarium {
             var miniItem=new ToolStripMenuItem("Mini mode"){Checked=compact};miniItem.Click+=(s,e)=>{ToggleCompact();};menu.Items.Add(miniItem);
             Resize+=(s,e)=>miniItem.Checked=compact;
             var pauseItem=new ToolStripMenuItem("Pause animation");pauseItem.Click+=(s,e)=>{paused=!paused;pauseItem.Checked=paused;if(trayMetrics!=null)trayMetrics.SetPaused(paused);Invalidate();};menu.Items.Add(pauseItem);
-            menu.Items.Add("Show system stats",null,(s,e)=>{selected="System overview";Invalidate();});
+            menu.Items.Add("Show system stats",null,(s,e)=>{ClearDetails();selected="System overview";Invalidate();});
             var themeMenu=new ToolStripMenuItem("Habitat");
             aquariumTheme.Checked=!jurassic;
             jurassicTheme.Checked=jurassic;
@@ -69,12 +73,16 @@ namespace Taskquarium {
                 VisibleChanged+=(s,e)=>{
                     lastFrame=clock.Elapsed.TotalSeconds;
                     if(!Disposing&&!IsDisposed)animation.Enabled=Visible;
+                    if(!Visible)ResetGrip();
                 };
-                sampling.Start();Shown+=(s,e)=>{trayMetrics.RefreshPlacement();CheckUpdates(false);};updateTimer.Interval=21600000;updateTimer.Tick+=(s,e)=>CheckUpdates(false);updateTimer.Start();
+                sampling.Start();Shown+=(s,e)=>{trayMetrics.RefreshPlacement();CheckUpdates(false);RefreshProcessFish();};updateTimer.Interval=21600000;updateTimer.Tick+=(s,e)=>CheckUpdates(false);updateTimer.Start();
             }
-            MouseDown+=Down;MouseMove+=HandleMove;MouseUp+=(s,e)=>{dragging=false;Capture=false;};
+            gripTimer.Tick+=(s,e)=>TickGrip();
+            MouseDown+=BeginPointer;MouseMove+=HandleMove;MouseUp+=EndPointer;
+            MouseCaptureChanged+=(s,e)=>{if(!Capture)DropCreature();};
+            MouseLeave+=(s,e)=>SetHoveredApp(null);
             MouseDoubleClick+=(s,e)=>{if(e.Y<TankHeight*14/AquariumArt.H&&e.X<Width-110)ToggleCompact();};
-            KeyPreview=true;KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape){selected="";Invalidate();}};
+            KeyPreview=true;KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape){ClearDetails();Invalidate();}};
             FormClosed+=(s,e)=>{animation.Stop();sampling.Stop();updateTimer.Stop();};
         }
         private void SetHabitat(bool useJurassic){
@@ -86,6 +94,7 @@ namespace Taskquarium {
             petKind=PetSettings.Load(jurassic);
             PopulatePetMenu();
             ApplyPet();
+            if(trayMetrics!=null)RefreshProcessFish();
         }
         private void PopulatePetMenu(){
             while(petMenu.DropDownItems.Count>0){
@@ -107,7 +116,8 @@ namespace Taskquarium {
             }
         }
         private void ApplyPet(){
-            selected="";
+            ResetGrip();
+            ClearDetails();
             if(trayMetrics!=null)trayMetrics.SetPet(petKind);
             Invalidate();
         }
@@ -125,7 +135,27 @@ namespace Taskquarium {
         private void RefreshStats(){
             stats=sampler.Read();
             if(trayMetrics!=null){trayMetrics.Update(stats);trayMetrics.RefreshPlacement();}
-            if(Visible)Invalidate();
+            if(Visible){RefreshProcessFish();Invalidate();}
+        }
+        private async void RefreshProcessFish(){
+            if(samplingApps||clock.Elapsed.TotalSeconds-lastAppSample<4)return;
+            samplingApps=true;
+            lastAppSample=clock.Elapsed.TotalSeconds;
+            try {
+                var apps=await System.Threading.Tasks.Task.Run(()=>AppMemorySampler.Sample());
+                if(IsDisposed||Disposing)return;
+                processFish.Refresh(apps);
+                appsReady=true;
+                selectedApp=FindCurrentApp(selectedApp);
+                hoveredApp=FindCurrentApp(hoveredApp);
+                if(grip!=null&&grip.AppPath!=null&&!grip.Falling)
+                    grip.App=Array.Find(apps,app=>StringComparer.OrdinalIgnoreCase.Equals(app.Path,grip.AppPath));
+                if(Visible)Invalidate();
+            } catch(Exception ex) { Debug.WriteLine(ex); }
+            finally { samplingApps=false; }
+        }
+        private AppMemory FindCurrentApp(AppMemory previous){
+            return previous==null?null:Array.Find(processFish.Slots,app=>app!=null&&StringComparer.OrdinalIgnoreCase.Equals(app.Path,previous.Path));
         }
         protected override void OnResize(EventArgs e){
             base.OnResize(e);
@@ -139,8 +169,10 @@ namespace Taskquarium {
             Show();
             if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
             Activate();
+            RefreshProcessFish();
         }
-        private void OpenCleanup(){selected="";Invalidate();using(var dialog=new CleanupDialog())dialog.ShowDialog(this);RefreshStats();}
+        private void ClearDetails(){selected="";selectedApp=null;hoveredApp=null;}
+        private void OpenCleanup(){ClearDetails();Invalidate();using(var dialog=new CleanupDialog())dialog.ShowDialog(this);RefreshStats();}
         private void ToggleCompact(){
             compact=!compact; var area=Screen.FromControl(this).WorkingArea; Point old=Location; Size prev=Size; ClientSize=compact?new Size(384,276):new Size(512,356);
             Location=new Point(Math.Max(area.Left,Math.Min(old.X+prev.Width-Width,area.Right-Width)),Math.Max(area.Top,Math.Min(old.Y+prev.Height-Height,area.Bottom-Height)));Invalidate();
@@ -150,31 +182,61 @@ namespace Taskquarium {
             if(closeButton.Contains(e.Location)){Close();return;}
             if(minButton.Contains(e.Location)){Hide();return;}
             if(menuButton.Contains(e.Location)){menu.Show(this,new Point(menuButton.X,menuButton.Bottom));return;}
-            if(e.Y<TankHeight*14/AquariumArt.H){dragging=true;dragStart=Cursor.Position;windowStart=Location;Capture=true;return;}
-            if(selected!=""&&popup.Contains(e.Location)){if(popupClose.Contains(e.Location)){selected="";Invalidate();}return;}
-            if(e.Y>=TankHeight){selected=selected=="System overview"?"":"System overview";Invalidate();return;}
+            if(e.Y<TankHeight*14/AquariumArt.H){SetHoveredApp(null);dragging=true;dragStart=Cursor.Position;windowStart=Location;Capture=true;return;}
+            if((selected!=""||selectedApp!=null||hoveredApp!=null)&&popup.Contains(e.Location)){if(popupClose.Contains(e.Location)){ClearDetails();Invalidate();}return;}
+            if(e.Y>=TankHeight){selectedApp=null;hoveredApp=null;selected=selected=="System overview"?"":"System overview";Invalidate();return;}
             var point=new PointF(e.X*AquariumArt.W/(float)Width,e.Y*AquariumArt.H/(float)TankHeight);
             string target="";
             if(petArt.Bounds(pufferMotion,petKind).Contains(point))target=PetSettings.Name(petKind)+" / CPU";
             else if(jurassic){
-                if(JurassicArt.VolcanoHit.Contains(Point.Round(point)))target="Volcano / Network";
-                else if(jurassicArt.RaptorAt(point))target="Raptor pack / Memory";
+                int raptor=jurassicArt.RaptorIndex(point);
+                var app=jurassicArt.RaptorApp(raptor);
+                if(app!=null){InspectApp(app);return;}
+                if(raptor>=0)target="Raptor pack / Memory";
+                else if(JurassicArt.VolcanoHit.Contains(Point.Round(point)))target="Volcano / Network";
             }
             else if(art.JellyHit.Contains(point))target="Jellyfish / Network";
             else if(art.CrabHit.Contains(point)){OpenCleanup();return;}
-            else foreach(var r in art.FishHits)if(r.Contains(point)){target="School / Memory";break;}
+            else {
+                var app=art.AppAt(point);
+                if(app!=null){
+                    InspectApp(app);
+                    return;
+                }
+                foreach(var r in art.FishHits)if(r.Contains(point)){target="School / Memory";break;}
+            }
+            selectedApp=null;
+            hoveredApp=null;
             selected=(selected==target)?"":target;Invalidate();
+        }
+        private void InspectApp(AppMemory app){
+            selected="";
+            selectedApp=selectedApp!=null&&StringComparer.OrdinalIgnoreCase.Equals(selectedApp.Path,app.Path)?null:app;
+            hoveredApp=null;
+            Invalidate();
         }
         private void HandleMove(object sender,MouseEventArgs e){
             if(dragging){Point p=Cursor.Position;Location=new Point(windowStart.X+p.X-dragStart.X,windowStart.Y+p.Y-dragStart.Y);return;}
+            if(MoveGrip(e.Location))return;
             var q=new PointF(e.X*AquariumArt.W/(float)Width,e.Y*AquariumArt.H/(float)TankHeight);
             bool interactive=petArt.Bounds(pufferMotion,petKind).Contains(q);
-            if(jurassic)interactive|=JurassicArt.VolcanoHit.Contains(Point.Round(q))||jurassicArt.RaptorAt(q);
+            if(jurassic){
+                int raptor=jurassicArt.RaptorIndex(q);
+                if(selectedApp==null&&!popup.Contains(e.Location))SetHoveredApp(interactive?null:jurassicArt.RaptorApp(raptor));
+                interactive|=JurassicArt.VolcanoHit.Contains(Point.Round(q))||raptor>=0;
+            }
             else{
-                interactive|=art.JellyHit.Contains(q)||art.CrabHit.Contains(q);
+                var app=!interactive&&e.Y<TankHeight?art.AppAt(q):null;
+                if(selectedApp==null&&!popup.Contains(e.Location))SetHoveredApp(app);
+                interactive|=art.JellyHit.Contains(q)||art.CrabHit.Contains(q)||app!=null;
                 foreach(var r in art.FishHits)interactive|=r.Contains(q);
             }
             Cursor=(e.Y>=TankHeight||interactive||closeButton.Contains(e.Location)||menuButton.Contains(e.Location)||minButton.Contains(e.Location)||popupClose.Contains(e.Location))?Cursors.Hand:Cursors.Default;
+        }
+        private void SetHoveredApp(AppMemory app){
+            if(ReferenceEquals(hoveredApp,app))return;
+            hoveredApp=app;
+            Invalidate();
         }
         private Color C(string h){return ColorTranslator.FromHtml(h);}
         private void Fill(Graphics g,string col,Rectangle r){using(var b=new SolidBrush(C(col)))g.FillRectangle(b,r);}
@@ -211,10 +273,12 @@ namespace Taskquarium {
         private void DrawScene(Graphics g){
             g.InterpolationMode=InterpolationMode.NearestNeighbor;g.PixelOffsetMode=PixelOffsetMode.Half;
             var scene=new Rectangle(0,0,Width,TankHeight);
-            if(jurassic)jurassicArt.Draw(g,scene,stats,animationTime,petKind,pufferMotion);
-            else g.DrawImage(art.Render(stats,animationTime),scene,0,0,AquariumArt.W,AquariumArt.H,GraphicsUnit.Pixel);
-            petArt.Draw(g,pufferMotion,petKind,Width,TankHeight);
+            if(jurassic)jurassicArt.Draw(g,scene,stats,animationTime,petKind,pufferMotion,IsHeld(CreatureKind.Raptor)?grip.Index:-1,appsReady?processFish.Slots:null);
+            else g.DrawImage(art.Render(stats,animationTime,appsReady?processFish.Slots:null,
+                IsHeld(CreatureKind.AppFish)?grip.AppPath:null,IsHeld(CreatureKind.SchoolFish)?grip.Index:-1),scene,0,0,AquariumArt.W,AquariumArt.H,GraphicsUnit.Pixel);
+            if(!IsHeld(CreatureKind.Pet))petArt.Draw(g,pufferMotion,petKind,Width,TankHeight);
             if(jurassic)jurassicArt.DrawFeeding(g,scene,petKind,pufferMotion,petArt.Bounds(pufferMotion,petKind));
+            DrawGrip(g,scene);
             g.PixelOffsetMode=PixelOffsetMode.Default;
             int barHeight=TankHeight*14/AquariumArt.H;
             Fill(g,jurassic?"#382F32":"#112A3A",new Rectangle(2,2,Width-4,barHeight-1));
@@ -226,7 +290,9 @@ namespace Taskquarium {
                 int cy=barHeight/2,cx=closeButton.X+14;g.DrawLine(p,cx-4,cy-4,cx+4,cy+4);g.DrawLine(p,cx+4,cy-4,cx-4,cy+4);g.DrawLine(p,minButton.X+9,cy+3,minButton.X+19,cy+3);
             }
             for(int i=0;i<3;i++)Fill(g,"#B6D1D3",new Rectangle(menuButton.X+8+i*5,barHeight/2-1,2,2)); if(readyUpdate!=null)Fill(g,"#F0BE77",new Rectangle(menuButton.X+23,4,5,5));
-            if(selected.Length>0){
+            var app=selectedApp??hoveredApp;
+            if(app!=null)DrawAppDetails(g,barHeight,app);
+            else if(selected.Length>0){
                 int pw=compact?215:235,ph=145; int px=Width-pw-14,py=barHeight+10;popup=new Rectangle(px,py,pw,ph);popupClose=new Rectangle(px+pw-25,py+4,21,22);
                 Fill(g,"#0D2635",popup);Stroke(g,"#70B6BE",popup);TextAt(g,selected,labelFont,"#D4EFEA",px+10,py+6);TextAt(g,"×",closeGlyphFont,"#C7DDDF",px+pw-20,py+5);
                 TextAt(g,"CPU",detailFont,"#A6CBD0",px+10,py+31);TextAt(g,Percent(stats.Cpu,stats.CpuReady),labelFont,"#E5F2EF",px+pw-58,py+30);DrawBar(g,px+10,py+52,pw-20,stats.Cpu,stats.CpuReady);
@@ -236,8 +302,38 @@ namespace Taskquarium {
             }else{popup=Rectangle.Empty;popupClose=Rectangle.Empty;}
             DrawMetricsFooter(g);
         }
+        private void DrawAppDetails(Graphics g,int barHeight,AppMemory app){
+            string accent=jurassic?"#E5BD85":"#8BE6C2";
+            int width=compact?184:207;
+            popup=new Rectangle(Width-width-14,barHeight+9,width,55);
+            popupClose=new Rectangle(popup.Right-24,popup.Top+3,21,22);
+            var bounds=jurassic?jurassicArt.AppBounds(app.Path):art.AppBounds(app.Path);
+            if(bounds.IsEmpty){ClearDetails();popup=Rectangle.Empty;popupClose=Rectangle.Empty;return;}
+            if(!bounds.IsEmpty){
+                float scaleX=Width/(float)AquariumArt.W,scaleY=TankHeight/(float)AquariumArt.H;
+                var marker=Rectangle.FromLTRB((int)(bounds.Left*scaleX)-3,(int)(bounds.Top*scaleY)-3,(int)(bounds.Right*scaleX)+3,(int)(bounds.Bottom*scaleY)+3);
+                using(var pen=new Pen(C(accent))){
+                    Point anchor=new Point(Math.Max(popup.Left+6,Math.Min(marker.Left+marker.Width/2,popup.Right-6)),popup.Bottom);
+                    if(!popup.IntersectsWith(marker))g.DrawLine(pen,anchor,new Point(marker.Left+marker.Width/2,marker.Top));
+                    DrawCorners(g,pen,marker,5);
+                }
+            }
+            Fill(g,jurassic?JurassicArt.HudBackground:"#0D2635",popup);Stroke(g,accent,popup);
+            TextRenderer.DrawText(g,app.Name,labelFont,new Rectangle(popup.Left+10,popup.Top+7,popup.Width-37,22),C("#E4F2ED"),
+                TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
+            TextAt(g,"×",closeGlyphFont,"#C7DDDF",popup.Right-21,popup.Top+4);
+            TextAt(g,"Memory",smallFont,"#A6CBD0",popup.Left+10,popup.Top+32);
+            RightText(g,app.Value,labelFont,"#E5F2EF",popup.Right-11,popup.Top+30);
+        }
+        private static void DrawCorners(Graphics g,Pen pen,Rectangle bounds,int size){
+            for(int i=0;i<4;i++){
+                int x=i%2==0?bounds.Left:bounds.Right,y=i<2?bounds.Top:bounds.Bottom;
+                g.DrawLine(pen,x,y,x+(i%2==0?size:-size),y);
+                g.DrawLine(pen,x,y,x,y+(i<2?size:-size));
+            }
+        }
         protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);DrawScene(e.Graphics);}
-        protected override void Dispose(bool disposing){if(disposing){if(trayMetrics!=null)trayMetrics.Dispose();animation.Dispose();sampling.Dispose();updateTimer.Dispose();art.Dispose();jurassicArt.Dispose();petArt.Dispose();menu.Dispose();titleFont.Dispose();closeGlyphFont.Dispose();smallFont.Dispose();labelFont.Dispose();detailFont.Dispose();}base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing){if(trayMetrics!=null)trayMetrics.Dispose();ResetGrip();gripTimer.Dispose();animation.Dispose();sampling.Dispose();updateTimer.Dispose();art.Dispose();jurassicArt.Dispose();petArt.Dispose();menu.Dispose();titleFont.Dispose();closeGlyphFont.Dispose();smallFont.Dispose();labelFont.Dispose();detailFont.Dispose();}base.Dispose(disposing);}
         public void Test(string directory){
             // Motion continuity regression: sample jumps must not jump the puffer's center or size.
             var motion=new PufferMotion();

@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let popover = NSPopover()
     private var timer: Timer?
     private var ticks = 0
+    private var nextAppSample: TimeInterval = 0
+    private var samplingApps = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)  // menu bar only, no Dock icon
@@ -29,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func tick() {
         ticks += 1
         if ticks % 15 == 1 { model.sample = sampler.sample() }  // ~1 Hz stats
+        if popover.isShown && model.habitat == .jurassic { sampleAppsIfNeeded() }
         guard let button = statusItem.button else { return }
         let s = model.sample
         // Pet animates faster under CPU load.
@@ -38,6 +41,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let line1 = "CPU " + Format.pad(String(format: "%.0f%%", s.cpu), 4) + " ↓" + Format.pad(Format.compactRate(s.netDown), 8)
         let line2 = "RAM " + Format.pad(String(format: "%.0f%%", s.ram), 4) + " ↑" + Format.pad(Format.compactRate(s.netUp), 8)
         button.image = Self.statusImage(pet: pet, line1: line1, line2: line2)
+    }
+
+    private func sampleAppsIfNeeded() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard !samplingApps, now >= nextAppSample else { return }
+        samplingApps = true
+        nextAppSample = now + 4
+        let apps = AppMemorySampler.runningApps()
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let readings = AppMemorySampler.sample(apps)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                self.samplingApps = false
+                if let readings = readings { self.model.apps.refresh(readings) }
+            }
+        }
     }
 
     /// Pixel pet followed by two compact lines of text, like other menu bar monitors.

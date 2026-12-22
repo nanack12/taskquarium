@@ -17,6 +17,7 @@ namespace Taskquarium {
         private readonly Bitmap background = new Bitmap(AquariumArt.W, AquariumArt.H, PixelFormat.Format32bppPArgb);
         private readonly Bitmap[] raptors = new Bitmap[6];
         private readonly Rectangle[] raptorHits = new Rectangle[6];
+        private readonly AppMemory[] raptorApps = new AppMemory[6];
         private int raptorCount;
 
         public JurassicArt() {
@@ -118,11 +119,38 @@ namespace Taskquarium {
         }
 
         public bool RaptorAt(PointF point) {
-            for(int i=0;i<raptorCount;i++) if(raptorHits[i].Contains(Point.Round(point)))return true;
-            return false;
+            return RaptorIndex(point)>=0;
+        }
+        public int RaptorIndex(PointF point) {
+            for(int i=raptorCount-1;i>=0;i--)if(raptorHits[i].Contains(Point.Round(point)))return i;
+            return -1;
+        }
+        public RectangleF RaptorBounds(int index) {
+            return index>=0&&index<raptorCount?raptorHits[index]:RectangleF.Empty;
+        }
+        public AppMemory RaptorApp(int index) {
+            return index>=0&&index<raptorCount?raptorApps[index]:null;
+        }
+        public RectangleF AppBounds(string path) {
+            for(int i=0;i<raptorCount;i++) {
+                if(raptorApps[i]!=null&&StringComparer.OrdinalIgnoreCase.Equals(path,raptorApps[i].Path))return raptorHits[i];
+            }
+            return RectangleF.Empty;
+        }
+        public Bitmap CaptureRaptor(int index,double time,out bool headRight) {
+            headRight=Math.Cos(RaptorPhase(index,time))>=0;
+            return index>=0&&index<raptorCount?(Bitmap)RaptorFrame(index,time).Clone():null;
+        }
+        private static double RaptorPhase(int index,double time) {
+            return time*(1.42+index*.045)+index*1.1;
+        }
+        private Bitmap RaptorFrame(int index,double time) {
+            double phase=RaptorPhase(index,time);
+            int pose=(int)(time*10+index)%3;
+            return raptors[(Math.Cos(phase)<0?3:0)+pose];
         }
 
-        public void Draw(Graphics graphics, Rectangle destination, TankStats stats, double time, PetKind kind, PufferMotion motion) {
+        public void Draw(Graphics graphics, Rectangle destination, TankStats stats, double time, PetKind kind, PufferMotion motion, int heldRaptor=-1, AppMemory[] apps=null) {
             graphics.DrawImage(background, destination, 0, 0, AquariumArt.W, AquariumArt.H, GraphicsUnit.Pixel);
             GraphicsState saved = graphics.Save();
             try {
@@ -141,18 +169,21 @@ namespace Taskquarium {
                 }
 
                 raptorCount = PackSize(stats);
+                Array.Clear(raptorApps,0,raptorApps.Length);
+                if(apps!=null)Array.Copy(apps,raptorApps,Math.Min(apps.Length,raptorCount));
                 for (int i = 0; i < raptorCount; i++) {
-                    double phase=time*(1.42+i*.045)+i*1.1;
+                    double phase=RaptorPhase(i,time);
                     int x=143+i*12+(int)Math.Round(Math.Sin(phase)*13);
                     int ground=129+i*4;
                     int width=17+i%3, height=11+i%3;
                     int lift=(int)Math.Round(Math.Abs(Math.Sin(time*8+i*2))*2);
-                    Oval(graphics,"#84704F",x+4,ground-1,width-5,3);
                     int top=ground-height-lift;
                     var bounds=new Rectangle(x,top,width,height);
-                    int pose=(int)(time*10+i)%3;
-                    Bitmap frame=raptors[(Math.Cos(phase)<0?3:0)+pose];
-                    graphics.DrawImage(frame,bounds,0,0,frame.Width,frame.Height,GraphicsUnit.Pixel);
+                    if(i!=heldRaptor){
+                        Oval(graphics,"#84704F",x+4,ground-1,width-5,3);
+                        Bitmap frame=RaptorFrame(i,time);
+                        graphics.DrawImage(frame,bounds,0,0,frame.Width,frame.Height,GraphicsUnit.Pixel);
+                    }
                     raptorHits[i]=bounds;
                 }
             } finally {

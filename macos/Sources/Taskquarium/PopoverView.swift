@@ -5,6 +5,7 @@ final class MonitorModel: ObservableObject {
     @Published var sample = SystemSample()
     @Published var habitat = Settings.habitat
     @Published var pet = Settings.pet(for: Settings.habitat)
+    @Published var apps = AppRoster()
     let motion = Motion()
 
     func setHabitat(_ value: Habitat) {
